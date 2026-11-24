@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- The tooltip of a soulbound item no longer says "no auction data: scan" (no scan can ever price it): it says the item is soulbound and cannot go to the auction house.
+
 ## 2.4.0
 
 ### Fixes

@@ -118,6 +118,7 @@ GF.locales.enUS = {
   ["decision.utility"] = "use item: not recommended to vendor",
   ["decision.tsm"] = "no current Auctionator price: TSM value (scan before posting)",
   ["decision.scan"] = "no auction data: scan",
+  ["decision.bound"] = "soulbound: it cannot go to the auction house",
   ["decision.lowprice"] = "low price now: wait for it to rise",
   ["route.noRoute.open"] = "Open the profession window once",
   ["route.noRoute.train"] = "Train the next rank to continue",

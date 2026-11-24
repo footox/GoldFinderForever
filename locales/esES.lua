@@ -118,6 +118,7 @@ GF.locales.esES = {
   ["decision.utility"] = "objeto de uso: no se recomienda venderlo",
   ["decision.tsm"] = "sin precio actual de Auctionator: valor de TSM (escanea antes de publicar)",
   ["decision.scan"] = "sin datos de subasta: escanea",
+  ["decision.bound"] = "ligado: no se puede subastar",
   ["decision.lowprice"] = "precio bajo ahora: espera a que suba",
   ["route.noRoute.open"] = "Abre la ventana de la profesion una vez",
   ["route.noRoute.train"] = "Entrena el siguiente rango para seguir",

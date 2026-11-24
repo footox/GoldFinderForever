@@ -45,6 +45,21 @@ deps.ScanAgeMin = nil
 d = Decide(500, 1, 0, false, nil)
 check("a build that does not give the scan age at all keeps the short reason", d.reason == GF.L["decision.scan"])
 
+
+-- bound items: the tooltip must not tell the player to scan, because no scan will ever price them
+_G.ITEM_SOULBOUND = "Soulbound"
+local function tip(lines)
+  local t = { GetName = function() return "TipX" end, NumLines = function() return #lines end }
+  for i, text in ipairs(lines) do _G["TipXTextLeft" .. i] = { GetText = function() return text end } end
+  return t
+end
+check("a soulbound line is detected", GF.TooltipIsBound(tip({ "Wand", "Soulbound", "Ranged" })) == true)
+check("an unbound tooltip is not bound", GF.TooltipIsBound(tip({ "Wand", "Binds when equipped" })) == false)
+check("a tooltip without lines API is not bound", GF.TooltipIsBound(nil) == false and GF.TooltipIsBound({}) == false)
+local nodata = { verdict = "NONE", code = "scan", reason = GF.L["decision.scan"] }
+check("bound and no data: the reason says it is soulbound, not to scan", GF.TipReason(nodata, true) == GF.L["decision.bound"])
+check("unbound and no data keeps the scan reason", GF.TipReason(nodata, false) == GF.L["decision.scan"])
+check("bound with another verdict keeps its own reason", GF.TipReason({ verdict = "KEEP", code = "manual", reason = "r" }, true) == "r")
 check("the login notice is due only with no scan on record", GF.ScanHintDue(nil) == true and GF.ScanHintDue(0) == false and GF.ScanHintDue(500) == false)
 
 local main = read("GoldFinder.lua")

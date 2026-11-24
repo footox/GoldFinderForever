@@ -1044,7 +1044,8 @@ local function TipAdvice(tooltip, data)
   local link = GF.TooltipItemLink(data, tooltip)
   local d = Decide(id, bags, bank, false, link)
   if d.verdict == "NONE" then
-    if d.reason then tooltip:AddLine("GoldFinder: " .. d.reason, 0.6, 0.6, 0.6) end
+    local reason = GF.TipReason(d, GF.TooltipIsBound(tooltip))
+    if reason then tooltip:AddLine("GoldFinder: " .. reason, 0.6, 0.6, 0.6) end
     RecipeLines(tooltip, id)   -- a recipe is not only a thing to keep: who already knows it matters for any advice
     return
   end
