@@ -2,7 +2,7 @@
 -- and AHBagOrder (bag rows with the auction verdict first). Run from the addon folder:
 --   "C:\Program Files (x86)\Lua\5.1\lua.exe" tests\ah_tab_test.lua
 
-local src = assert(io.open("GoldFinder.lua")):read("*a")
+local src = assert(io.open("features/window/main.lua")):read("*a")
 local a = assert(src:find("-- VISTAS DE LA CASA DE SUBASTAS", 1, true), "start marker")
 local b = assert(src:find("-- FIN DE VISTAS DE LA CASA DE SUBASTAS", 1, true), "end marker")
 local chunk = src:sub(a, b - 1) .. "\nreturn AHViewKeys, AHBagOrder"

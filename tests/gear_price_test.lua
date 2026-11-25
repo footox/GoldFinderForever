@@ -153,7 +153,7 @@ d = Decide(STAFF, 1, 0, false, LINK)
 check("with no auction price at all the decision is not marked as generic", d.generic == nil)
 
 -- wiring
-check("the bag list shows these rows with their reason instead of hiding them", read("GoldFinder.lua"):find('r.code == "scan" or r.code == "variant"', 1, true) ~= nil)
+check("the bag list shows these rows with their reason instead of hiding them", read("features/window/main.lua"):find('r.code == "scan" or r.code == "variant"', 1, true) ~= nil)
 check("both languages have decision.variant", read("locales/enUS.lua"):find('["decision.variant"]', 1, true) ~= nil and read("locales/esES.lua"):find('["decision.variant"]', 1, true) ~= nil)
 check("the bag adapter keeps the link of each slot", read("adapters/bags.lua"):find("link = info.hyperlink", 1, true) ~= nil)
 local main = read("GoldFinder.lua")

@@ -62,6 +62,7 @@ features/route/helpers.lua
 features/route/plan.lua
 features/tracker/objectives.lua
 features/tracker/steps.lua
+features/window/main.lua
 features/welcome/window.lua
 GoldFinderRoutes.lua
 GoldFinderTrainers.lua

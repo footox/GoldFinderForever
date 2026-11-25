@@ -65,7 +65,7 @@ check("four steps come back to the start", n == 4)
 
 -- wiring
 local function read(p) local f = io.open(p, "rb"); if not f then return "" end local s = f:read("*a"); f:close(); return (s:gsub("\13", "")) end
-local toc, main, en, es = read("GoldFinderForever.toc"), read("GoldFinder.lua"), read("locales/enUS.lua"), read("locales/esES.lua")
+local toc, main, en, es = read("GoldFinderForever.toc"), read("GoldFinder.lua") .. read("features/window/main.lua"), read("locales/enUS.lua"), read("locales/esES.lua")
 check("the toc loads the module before the main file", toc:find("core/materials.lua", 1, true) ~= nil
   and toc:find("core/materials.lua", 1, true) < toc:find("GoldFinder.lua", 1, true))
 check("the view uses the category helpers", main:find("GF.CurrentMaterialCategory(Char())", 1, true) ~= nil
@@ -155,7 +155,7 @@ check("the handler is debounced to one redraw per half second", eh:find("not nam
 check("a failing redraw does not stop the others", eh:find("pcall(w.refresh)", 1, true) ~= nil)
 check("the event handler reads the second argument", main:find('f:SetScript("OnEvent", function(_, event, arg1, arg2)', 1, true) ~= nil)
 check("ItemLink records which ids are missing", main:find("missingNow[id] = true", 1, true) ~= nil
-  and main:find("    missingNow = {}", 1, true) ~= nil and main:find("ui.namesMissing, ui.missingIds = nameMissing, missingNow", 1, true) ~= nil)
+  and main:find("local function ResetMissing() nameMissing = false; missingNow = {} end", 1, true) ~= nil and main:find("    ResetMissing()", 1, true) ~= nil and main:find("ui.namesMissing, ui.missingIds = nameMissing, missingNow", 1, true) ~= nil)
 
 -- the redraw probe (diagnostic): counts who asks a window to redraw
 check("ui.refresh records its caller only while the probe is on", main:find("if GF.redrawProbe then", 1, true) ~= nil

@@ -247,9 +247,10 @@ check("TSM only: range still shown", p.min == 600 and p.normal == 1000)
 ---------------------------------------------------------------------------
 -- R1b: "sin datos de subasta: escanea" rows stay listed in Bolsas, never reach the merchant or the mail plan
 ---------------------------------------------------------------------------
-a = assert(src:find("-- FILTRO DE BOLSAS", 1, true), "bag filter start marker")
-b = assert(src:find("-- FIN DE FILTRO DE BOLSAS", 1, true), "bag filter end marker")
-f = assert(loadstring(src:sub(a, b - 1) .. "\nreturn BagListed"))
+local wsrc = assert(io.open("features/window/main.lua")):read("*a")
+a = assert(wsrc:find("-- FILTRO DE BOLSAS", 1, true), "bag filter start marker")
+b = assert(wsrc:find("-- FIN DE FILTRO DE BOLSAS", 1, true), "bag filter end marker")
+f = assert(loadstring(wsrc:sub(a, b - 1) .. "\nreturn BagListed"))
 setfenv(f, setmetatable({}, { __index = _G }))
 local BagListed = f()
 local scan = { id = 9, verdict = "NONE", code = "scan", vendor = 0, count = 2 }
