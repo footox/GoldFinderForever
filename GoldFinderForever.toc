@@ -57,6 +57,7 @@ features/professions/tabs.lua
 features/settings/page.lua
 features/settings/options.lua
 features/guide/hybrid.lua
+features/guide/window.lua
 features/route/helpers.lua
 features/route/plan.lua
 features/tracker/objectives.lua
