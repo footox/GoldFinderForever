@@ -2871,249 +2871,18 @@ function UpdateTracker(retry, tick)
   end
 end
 
--- Abre GoldFinder en Opciones > AddOns (se define mas abajo, junto al registro). Devuelve false si no se pudo
--- (cliente sin la API Settings o en combate): entonces la pestana Ajustes muestra la pagina de abajo.
-local OpenOptions
+-- Native Options > AddOns page: the module is built near the end (it needs Vendor); see Options = GF.InitOptions.
+local Options
 
-local settingsScrollCount = 0
-local function MakeSettings(parent)
-  local outer = CreateFrame("Frame", nil, parent)
-  outer:SetAllPoints(parent)
-  settingsScrollCount = settingsScrollCount + 1
-  local sf = CreateFrame("ScrollFrame", "GoldFinderSettingsScroll" .. settingsScrollCount, outer, "UIPanelScrollFrameTemplate")
-  sf:SetPoint("TOPLEFT", outer, "TOPLEFT", 0, 0)
-  sf:SetPoint("BOTTOMRIGHT", outer, "BOTTOMRIGHT", -26, 0)
-  local v = CreateFrame("Frame", nil, sf)
-  v:SetSize(700, 1335)
-  sf:SetScrollChild(v)
-  sf:SetScript("OnSizeChanged", function(_, w) if w and w > 0 then v:SetWidth(w) end end)
-  local title = Text(v, 13, PAL.gold); title:SetPoint("TOPLEFT", v, "TOPLEFT", 0, 0); title:SetText(L["set.title"])
-  local y = -32
-  local checks = {
-    { "tip", L["set.tip"] },
-    { "track", L["set.track"] },
-    { "nextSteps", L["set.nextSteps"] },
-    { "crossChars", L["set.crossChars"] },
-    { "questItems", L["set.questItems"] },
-    { "gamePlan", L["set.gamePlan"] },
-    { "trackerGather", L["set.trackerGather"] },
-    { "shopping", L["set.shopping"] },
-    { "readyAlert", L["set.readyAlert"] },
-    { "mailPanel", L["set.mailPanel"] },
-    { "bankPanel", L["set.bankPanel"] },
-    { "vendorBox", L["set.vendorBox"] },
-    { "sellPanel", L["set.sellPanel"] },
-    { "useSkillUp", L["set.useSkillUp"] },
-    { "craftTab", L["set.craftTab"] },
-    { "routeTab", L["set.routeTab"] },
-    { "profTabs", L["set.profTabs"] },
-    { "recipeNotes", L["set.recipeNotes"] },
-    { "auctionMaterials", L["set.auctionMaterials"] },
-    { "trainerMarks", L["set.trainerMarks"] },
-    { "penguin", L["set.penguin"] },
-    -- eleccion de dos valores como casilla: marcada = seguimiento de objetivos, sin marcar = ventana flotante
-    { "trackerMode", L["set.trackerMode"],
-      get = function() return Cfg("trackerMode") ~= "flotante" end,
-      set = function(on) GoldFinderForeverDB.trackerMode = on and "objetivos" or "flotante" end },
-  }
-  v.cbs = {}
-  for _, c in ipairs(checks) do
-    local cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-    cb:SetSize(26, 26)
-    cb:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-    cb.get = c.get
-    if c.get then cb:SetChecked(c.get() and true or false) else cb:SetChecked(Cfg(c[1]) and true or false) end
-    cb:SetScript("OnClick", function(self)
-      if c.set then c.set(self:GetChecked() and true or false)
-      else GoldFinderForeverDB[c[1]] = self:GetChecked() and true or false end
-      if c[1] == "nextSteps" or c[1] == "trackerMode" then UpdateTracker() end
-      if c[1] == "recipeNotes" and Skin.RecipeNotes then pcall(Skin.RecipeNotes.refresh) end
-      if c[1] == "shopping" or c[1] == "craftTab" or c[1] == "routeTab" or c[1] == "profTabs" then
-        if Skin.ProfTabs then pcall(Skin.ProfTabs.later) end
-        for _, u in ipairs(uiInstances) do
-          pcall(u.layoutNav)
-          if (not Cfg("shopping") and u.current == "compras") or (not Cfg("craftTab") and u.current == "fabricar")
-              or (not Cfg("routeTab") and u.current == "ruta") then
-            pcall(u.open, "resumen")
-          end
-        end
-      end
-    end)
-    local l = Text(v, 13); l:SetPoint("LEFT", cb, "RIGHT", 6, 0); l:SetText(c[2])
-    v.cbs[c[1]] = cb
-    y = y - 32
-  end
-  y = y - 8
-  local eb = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-  eb:SetSize(70, 22)
-  eb:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-  eb:SetAutoFocus(false)
-  local function show() eb:SetText(tostring((Cfg("minGain") or 0) / 10000)) end
-  local function save()
-    local val = tonumber(eb:GetText())
-    if val and val >= 0 then GoldFinderForeverDB.minGain = val * 10000 end
-    show()
-  end
-  eb:SetScript("OnEnterPressed", function(self) save(); self:ClearFocus() end)
-  eb:SetScript("OnEditFocusLost", save)
-  local l = Text(v, 13); l:SetPoint("LEFT", eb, "RIGHT", 12, 0)
-  l:SetText(L["set.minGain"])
-  y = y - 34
-  local eb2 = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-  eb2:SetSize(70, 22)
-  eb2:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-  eb2:SetAutoFocus(false)
-  local function show2() eb2:SetText(tostring(Cfg("reserve") or 20)) end
-  local function save2()
-    local val = tonumber(eb2:GetText())
-    if val and val >= 0 then GoldFinderForeverDB.reserve = floor(val) end
-    show2()
-  end
-  eb2:SetScript("OnEnterPressed", function(self) save2(); self:ClearFocus() end)
-  eb2:SetScript("OnEditFocusLost", save2)
-  local l2 = Text(v, 13); l2:SetPoint("LEFT", eb2, "RIGHT", 12, 0)
-  l2:SetText(L["set.reserve"])
-  y = y - 34
-  -- boton Subastar (mismas claves que en Opciones > AddOns)
-  for _, o in ipairs({
-    { "postMinPct", L["set.postMin"], 0, 100 },
-    { "postMaxPct", L["set.postMax"], 100, 500 },
-    { "postUndercut", L["set.postUndercut"], 0, 500 },
-    { "postCapDays", L["set.postCap"], 1, 14 },
-    { "postRefreshMin", L["set.postRefresh"], 0, 120 },
-    { "postDuration", L["set.postDuration"], 12, 24 },
-  }) do
-    local box = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-    box:SetSize(70, 22)
-    box:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-    box:SetAutoFocus(false)
-    local function showO() box:SetText(tostring(Cfg(o[1]))) end
-    local function saveO()
-      local val = tonumber(box:GetText())
-      if val then
-        val = math.min(math.max(floor(val + 0.5), o[3]), o[4])
-        if o[1] == "postDuration" then val = val <= 12 and 12 or 24 end
-        GoldFinderForeverDB[o[1]] = val
-      end
-      showO()
-    end
-    box:SetScript("OnEnterPressed", function(self) saveO(); self:ClearFocus() end)
-    box:SetScript("OnEditFocusLost", saveO)
-    showO()
-    v.postShows = v.postShows or {}
-    v.postShows[#v.postShows + 1] = showO
-    local lo = Text(v, 13); lo:SetPoint("LEFT", box, "RIGHT", 12, 0); lo:SetText(o[2])
-    y = y - 34
-  end
-  local bh = Text(v, 13, PAL.gold)
-  bh:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-  bh:SetText(L["set.banker"])
-  local bankTop = y - 24
-  v.bankChecks = {}
-
-  -- Se elige entre los personajes con los que ya has entrado (el addon los identifica al iniciar sesion).
-  local function layoutBankers()
-    local names = {}
-    for key in pairs(GoldFinderForeverDB.chars or {}) do
-      names[#names + 1] = ResolveFullName(key:match("^([^-]+)") or key)
-    end
-    table.sort(names)
-    table.insert(names, 1, "")   -- "" = ninguno
-    local cur = BankerName()
-    for i, name in ipairs(names) do
-      if i <= 9 then
-        local cb = v.bankChecks[i]
-        if not cb then
-          cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-          cb:SetSize(24, 24)
-          cb.label = Text(v, 12)
-          cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-          cb:SetScript("OnClick", function(self)
-            GoldFinderForeverDB.banker = ResolveFullName(self.charName or "")
-            for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-          end)
-          v.bankChecks[i] = cb
-        end
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        cb:ClearAllPoints()
-        cb:SetPoint("TOPLEFT", v, "TOPLEFT", col * 220, bankTop - row * 26)
-        cb.charName = name
-        cb.label:SetText(name == "" and L["set.none"] or name)
-        cb:SetChecked((cur == nil and name == "")
-          or (cur ~= nil and (name:lower() == cur:lower()
-            or (not cur:find(" ", 1, true) and FirstName(name):lower() == cur:lower()))))
-        cb:Show()
-        cb.label:Show()
-      end
-    end
-    for i = #names + 1, #v.bankChecks do
-      v.bankChecks[i]:Hide()
-      v.bankChecks[i].label:Hide()
-    end
-  end
-  y = bankTop - 3 * 26 - 12
-  local ph = Text(v, 13, PAL.gold)
-  ph:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-  ph:SetText(L["set.profs"])
-  local profTop = y - 24
-  v.profChecks = {}
-  v.info = Text(v, 12, PAL.dim)
-  v.info:SetWordWrap(true)
-  v.info:SetJustifyV("TOP")
-  v.info:SetSpacing(4)
-
-  local function layoutProfs()
-    local names = {}
-    for prof in pairs(Char().prof) do names[#names + 1] = prof end
-    table.sort(names)
-    for i, name in ipairs(names) do
-      local cb = v.profChecks[i]
-      if not cb then
-        cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-        cb:SetSize(24, 24)
-        cb.label = Text(v, 12)
-        cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-        cb:SetScript("OnClick", function(self)
-          Char().off[self.profName] = (not self:GetChecked()) or nil
-          UpdateTracker()
-          for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-        end)
-        v.profChecks[i] = cb
-      end
-      local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-      cb:ClearAllPoints()
-      cb:SetPoint("TOPLEFT", v, "TOPLEFT", col * 330, profTop - row * 26)
-      cb.profName = name
-      local d = Char().prof[name]
-      cb.label:SetText(name .. (d.rank and format(L["set.skill"], d.rank) or ""))
-      cb:SetChecked(not Char().off[name])
-      cb:Show()
-      cb.label:Show()
-    end
-    for i = #names + 1, #v.profChecks do
-      v.profChecks[i]:Hide()
-      v.profChecks[i].label:Hide()
-    end
-    local rows = math.ceil(#names / 2)
-    v.info:ClearAllPoints()
-    v.info:SetPoint("TOPLEFT", v, "TOPLEFT", 0, profTop - rows * 26 - 10)
-    v.info:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, profTop - rows * 26 - 10)
-  end
-
-  v.refresh = function()
-    for k, cb in pairs(v.cbs) do
-      if cb.get then cb:SetChecked(cb.get() and true or false) else cb:SetChecked(Cfg(k) and true or false) end
-    end
-    show()
-    show2()
-    for _, fn in ipairs(v.postShows or {}) do fn() end
-    layoutBankers()
-    layoutProfs()
-    v.info:SetText(L["set.info"])
-  end
-  outer.refresh = v.refresh
-  return outer
-end
+-- Ajustes tab (features/settings/page.lua)
+local MakeSettings = GF.InitSettingsPage({
+  uiInstances = uiInstances,
+  UpdateTracker = function(...) return UpdateTracker(...) end,
+  Char = function(...) return Char(...) end,
+  BankerName = BankerName,
+  ResolveFullName = function(...) return ResolveFullName(...) end,
+  FirstName = FirstName,
+})
 
 -- Lista de objetos que conviene subastar, en el formato de importacion de grupos de TSM ("i:ID,i:ID").
 -- GoldFinder decide QUE vender; TSM publica y envia por correo.
@@ -3293,7 +3062,7 @@ local function CreateUI(parent, opts)
     -- en la subasta no hay pestana Ajustes: un boton abre la pagina de Opciones > AddOns
     local bOpts = Btn(header, L["win.settings"], 80, 22, nil, function()
       local function nope() Print(L["win.typeOptions"]) end
-      if not (OpenOptions and OpenOptions(nope)) then nope() end
+      if not (Options and Options.Open(nope)) then nope() end
     end)
     bOpts:SetPoint("RIGHT", bScan, "LEFT", -8, 0)
     ui.bOpts = bOpts
@@ -3344,7 +3113,7 @@ local function CreateUI(parent, opts)
     b:SetScript("OnClick", function()
       if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
       -- Ajustes abre la pagina de Opciones > AddOns; si no se puede, queda la pagina propia de la ventana
-      if def[1] == "ajustes" and OpenOptions and OpenOptions(function() ui.open("ajustes") end) then return end
+      if def[1] == "ajustes" and Options and Options.Open(function() ui.open("ajustes") end) then return end
       ui.open(def[1])
     end)
     ui.nav[def[1]] = b
@@ -4336,286 +4105,17 @@ GF.InitTrainerMarks({
 -- de Blizzard: asi la busqueda de opciones no se contamina con el codigo del addon. Sin la API (u otro cliente)
 -- no se registra nada y la pestana Ajustes de /gff sigue mostrando su pagina propia (MakeSettings).
 ---------------------------------------------------------------------------
-local optionsCategory
-
-local function RegisterOptions()
-  local S = Settings
-  if optionsCategory or type(S) ~= "table" or type(S.VarType) ~= "table" then return end
-  for _, fn in ipairs({ "RegisterVerticalLayoutCategory", "RegisterAddOnCategory", "RegisterAddOnSetting",
-      "RegisterProxySetting", "RegisterInitializer", "CreateCheckboxInitializer", "CreateSliderOptions",
-      "CreateSliderInitializer" }) do
-    if type(S[fn]) ~= "function" then return end
-  end
-  local BOOL, NUM = S.VarType.Boolean, S.VarType.Number
-  local cat = S.RegisterVerticalLayoutCategory("GoldFinder Forever")
-
-  local function refreshAll() for _, u in ipairs(uiInstances) do pcall(u.refresh) end end
-  local function refreshShown() for _, u in ipairs(uiInstances) do if u:IsVisible() then pcall(u.refresh) end end end
-  local function tracker() xpcall(UpdateTracker, geterrorhandler()) end
-
-  -- los mismos efectos que tenia la pagina de Ajustes (y los comandos /gff ruta y /gff tope)
-  local function applied(key)
-    if key == "nextSteps" or key == "gamePlan" or key == "trackerMode" or key == "trackerGather" then tracker() end
-    if key == "recipeNotes" and Skin.RecipeNotes then pcall(Skin.RecipeNotes.refresh) end
-    if key == "shopping" or key == "craftTab" or key == "routeTab" or key == "profTabs" then
-      if Skin.ProfTabs then pcall(Skin.ProfTabs.later) end
-      for _, u in ipairs(uiInstances) do
-        pcall(u.layoutNav)
-        if (not Cfg("shopping") and u.current == "compras") or (not Cfg("craftTab") and u.current == "fabricar")
-            or (not Cfg("routeTab") and u.current == "ruta") then
-          pcall(u.open, "resumen")
-        end
-      end
-    end
-    if key == "sellPanel" or key == "vendorBox" then pcall(Vendor.RefreshSellPanel); pcall(Vendor.RefreshVendor) end
-    if key == "routeSpan" or key == "sellCap" then
-      InvalidateRoutes()
-      tracker()
-      refreshAll()
-    else
-      refreshShown()
-    end
-  end
-
-  local function header(name, tip)
-    local make = CreateSettingsListSectionHeaderInitializer
-    if type(make) ~= "function" then return end
-    if type(CreateSecureDelegate) == "function" then make = CreateSecureDelegate(make) end
-    local init = make(name, tip)
-    if type(init) == "table" then S.RegisterInitializer(cat, init) end
-  end
-
-  local function check(key, label, tip)
-    local setting = S.RegisterAddOnSetting(cat, "GoldFinderForever_" .. key, key, GoldFinderForeverDB, BOOL, label, DEFAULTS[key])
-    setting:SetValueChangedCallback(function() applied(key) end)
-    S.RegisterInitializer(cat, S.CreateCheckboxInitializer(setting, nil, tip))
-  end
-
-  local function slider(setting, lo, hi, step, fmt, tip)
-    local o = S.CreateSliderOptions(lo, hi, step)
-    local mixin = MinimalSliderWithSteppersMixin
-    if fmt and o.SetLabelFormatter and mixin and mixin.Label then o:SetLabelFormatter(mixin.Label.Right, fmt) end
-    S.RegisterInitializer(cat, S.CreateSliderInitializer(setting, o, tip))
-    return o
-  end
-
-  -- numeros enteros guardados tal cual en GoldFinderForeverDB (mismos nombres que usan Cfg y los comandos)
-  local function number(key, label, lo, hi, step, tip)
-    local setting = S.RegisterAddOnSetting(cat, "GoldFinderForever_" .. key, key, GoldFinderForeverDB, NUM, label, DEFAULTS[key])
-    setting:SetValueChangedCallback(function()
-      local v = tonumber(GoldFinderForeverDB[key])
-      if v and v ~= floor(v) then GoldFinderForeverDB[key] = floor(v + 0.5) end
-      applied(key)
-    end)
-    slider(setting, lo, hi, step, function(v) return tostring(floor(v + 0.5)) end, tip)
-  end
-
-  header(L["opt.hLang"])
-  local LANGS = { "auto", "enUS", "esES" }
-  local langSetting = S.RegisterProxySetting(cat, "GoldFinderForever_language", NUM, L["opt.language.l"], 1,
-    function()
-      for i, k in ipairs(LANGS) do if k == Cfg("language") then return i end end
-      return 1
-    end,
-    function(i)
-      GoldFinderForeverDB.language = LANGS[floor((tonumber(i) or 1) + 0.5)] or "auto"
-      GF.SetLocale(GF.ResolveLocale(GoldFinderForeverDB.language, GetLocale()))
-      Print(L["opt.language.reload"])
-      refreshAll()
-    end)
-  slider(langSetting, 1, 3, 1, function(i)
-    local k = floor(i + 0.5)
-    return k == 2 and "English" or (k == 3 and "Espa\195\177ol" or L["opt.language.auto"])
-  end, L["opt.language.t"])
-
-  header(L["opt.hTips"])
-  check("tip", L["opt.tip.l"], L["opt.tip.t"])
-  check("track", L["opt.track.l"], L["opt.track.t"])
-  check("crossChars", L["opt.crossChars.l"],
-    L["opt.crossChars.t"])
-  check("questItems", L["opt.questItems.l"],
-    L["opt.questItems.t"])
-  check("useSkillUp", L["opt.useSkillUp.l"],
-    L["opt.useSkillUp.t"])
-  number("reserve", L["opt.reserve.l"], 0, 200, 1,
-    L["opt.reserve.t"])
-
-  header(L["opt.hWindows"])
-  check("nextSteps", L["opt.nextSteps.l"], L["opt.nextSteps.t"])
-  -- donde va el siguiente paso: deslizador con pasos (el desplegable nativo falla en el cliente Forever)
-  local MODES = { "objetivos", "flotante" }
-  local mode = S.RegisterProxySetting(cat, "GoldFinderForever_trackerMode", NUM, L["opt.mode.l"], 1,
-    function() return Cfg("trackerMode") == "flotante" and 2 or 1 end,
-    function(i)
-      GoldFinderForeverDB.trackerMode = MODES[floor((tonumber(i) or 1) + 0.5)] or "objetivos"
-      applied("trackerMode")
-    end)
-  slider(mode, 1, 2, 1, function(i)
-    return floor(i + 0.5) == 2 and L["opt.mode.float"] or L["opt.mode.tracker"]
-  end, L["opt.mode.t"])
-  check("gamePlan", L["opt.gamePlan.l"],
-    L["opt.gamePlan.t"])
-  check("trackerGather", L["opt.trackerGather.l"], L["opt.trackerGather.t"])
-  check("readyAlert", L["opt.readyAlert.l"], L["opt.readyAlert.t"])
-  check("shopping", L["opt.shopping.l"], L["opt.shopping.t"])
-  check("mailPanel", L["opt.mailPanel.l"],
-    L["opt.mailPanel.t"])
-  check("bankPanel", L["opt.bankPanel.l"], L["opt.bankPanel.t"])
-  check("vendorBox", L["opt.vendorBox.l"],
-    L["opt.vendorBox.t"])
-  check("sellPanel", L["opt.sellPanel.l"],
-    L["opt.sellPanel.t"])
-
-  header(L["opt.hProf"],
-    L["opt.hProf.t"])
-  check("craftTab", L["opt.craftTab.l"], L["opt.craftTab.t"])
-  check("routeTab", L["opt.routeTab.l"],
-    L["opt.routeTab.t"])
-  check("profTabs", L["opt.profTabs.l"],
-    L["opt.profTabs.t"])
-  check("recipeNotes", L["opt.recipeNotes.l"],
-    L["opt.recipeNotes.t"])
-  check("auctionMaterials", L["opt.auctionMaterials.l"], L["opt.auctionMaterials.t"])
-  check("trainerMarks", L["opt.trainerMarks.l"], L["opt.trainerMarks.t"])
-  check("penguin", L["opt.penguin.l"], L["opt.penguin.t"])
-  number("routeSpan", L["opt.routeSpan.l"], 5, 100, 1,
-    L["opt.routeSpan.t"])
-  number("sellCap", L["opt.sellCap.l"], 0, 1000, 1,
-    L["opt.sellCap.t"])
-  -- profesiones de este personaje que cuentan (materiales a guardar, patrones y siguiente paso)
-  -- Las que aprendas despues de entrar se anaden con SKILL_LINES_CHANGED (ver Skin.OptionsSync): la API Settings no
-  -- deja quitar ni mover filas, asi que una profesion nueva aparece al final de la pagina hasta el proximo /reload.
-  local profSeen = {}
-  local function addProfs()
-    local profs = {}
-    for prof in pairs(Char().prof) do if not profSeen[prof] then profs[#profs + 1] = prof end end
-    table.sort(profs)
-    for _, prof in ipairs(profs) do
-      profSeen[prof] = true
-      local setting = S.RegisterProxySetting(cat, "GoldFinderForever_prof_" .. (prof:gsub("[^%w]", "_")), BOOL,
-        format(L["opt.profCount.l"], prof), true,
-        function() return not Char().off[prof] end,
-        function(on)
-          Char().off[prof] = (not on) or nil
-          tracker()
-          refreshAll()
-        end)
-      S.RegisterInitializer(cat, S.CreateCheckboxInitializer(setting, nil,
-        L["opt.profCount.t"]))
-    end
-  end
-  addProfs()
-
-  header(L["opt.hAuction"])
-  local gain = S.RegisterProxySetting(cat, "GoldFinderForever_minGain", NUM, L["opt.minGain.l"],
-    floor(DEFAULTS.minGain / 100),
-    function() return floor((tonumber(Cfg("minGain")) or 0) / 100 + 0.5) end,
-    function(silver)
-      GoldFinderForeverDB.minGain = math.max(0, floor((tonumber(silver) or 0) + 0.5)) * 100
-      refreshShown()
-    end)
-  slider(gain, 0, 5000, 5, function(silver) return Money(floor(silver + 0.5) * 100) end,
-    L["opt.minGain.t"])
-  number("minMargin", L["opt.minMargin.l"], 0, 200, 1, L["opt.minMargin.t"])
-  -- boton Subastar de la lista Bolsas (como una operacion de TSM)
-  number("postMinPct", L["opt.postMin.l"], 0, 100, 5,
-    L["opt.postMin.t"])
-  number("postMaxPct", L["opt.postMax.l"], 100, 500, 10,
-    L["opt.postMax.t"])
-  number("postUndercut", L["opt.postUndercut.l"], 0, 500, 1,
-    L["opt.postUndercut.t"])
-  number("postCapDays", L["opt.postCap.l"], 1, 14, 1,
-    L["opt.postCap.t"])
-  number("postRefreshMin", L["opt.postRefresh.l"], 0, 120, 1, L["opt.postRefresh.t"])
-  number("postDuration", L["opt.postDuration.l"], 12, 24, 12, L["opt.postDuration.t"])
-  -- banquero: se elige entre los personajes con los que ya has entrado; un deslizador con pasos en vez de un
-  -- desplegable, porque el desplegable nativo falla en el cliente Forever (lo mismo hace SkillUp Forever)
-  -- La lista se rehace (misma tabla) al abrir el panel de opciones: recoge fichas nuevas y nombres ya completos.
-  local names, seen, bankerOpts = {}, {}, nil
-  local function addName(n)
-    if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; names[#names + 1] = n end
-  end
-  local function buildNames()
-    for i = #names, 1, -1 do names[i] = nil end
-    for k in pairs(seen) do seen[k] = nil end
-    for key in pairs(GoldFinderForeverDB.chars or {}) do addName(ResolveFullName(key:match("^([^-]+)") or key)) end
-    addName(BankerName())
-    table.sort(names)
-    table.insert(names, 1, "")   -- "" = ninguno
-    if bankerOpts then bankerOpts.maxValue = math.max(2, #names) end
-  end
-  buildNames()
-  local function bankerIndex()
-    local cur = BankerName()
-    if not cur then return 1 end
-    for i, name in ipairs(names) do
-      if name ~= "" and (name:lower() == cur:lower()
-          or (not cur:find(" ", 1, true) and FirstName(name):lower() == cur:lower())) then
-        return i
-      end
-    end
-    return 1
-  end
-  local banker = S.RegisterProxySetting(cat, "GoldFinderForever_banker", NUM, L["opt.banker.l"], 1, bankerIndex,
-    function(i)
-      GoldFinderForeverDB.banker = ResolveFullName(names[floor((tonumber(i) or 1) + 0.5)] or "") or ""
-      refreshAll()
-    end)
-  bankerOpts = slider(banker, 1, math.max(2, #names), 1, function(i)
-    local n = names[floor(i + 0.5)]
-    return (n and n ~= "") and n or L["opt.none"]
-  end, L["opt.banker.t"])
-
-  S.RegisterAddOnCategory(cat)
-  optionsCategory = cat
-
-  -- filas por personaje al dia: profesiones nuevas (fuera de combate) y lista de banqueros
-  Skin.OptionsSync = function(onlyNames)
-    if not onlyNames and not (InCombatLockdown and InCombatLockdown()) then addProfs() end
-    buildNames()
-  end
-  if type(SettingsPanel) == "table" and SettingsPanel.HookScript then
-    SettingsPanel:HookScript("OnShow", function() pcall(Skin.OptionsSync, true) end)
-  end
-end
-
--- fallback (opcional): se llama si un frame despues el panel de opciones no se ve (el abridor no hizo nada)
-OpenOptions = function(fallback)
-  if not optionsCategory then return false end
-  if InCombatLockdown and InCombatLockdown() then
-    Print(L["opt.combat"])
-    return false
-  end
-  local id = optionsCategory.GetID and optionsCategory:GetID()
-  -- el abridor del cliente, llamado de forma segura (como SkillUp Forever); si no esta, el de la API Settings
-  local open = C_SettingsUtil and C_SettingsUtil.OpenSettingsPanel
-  local called = false
-  if type(open) == "function" and type(securecallfunction) == "function" then
-    called = pcall(securecallfunction, open, id)
-  end
-  if not called and Settings and type(Settings.OpenToCategory) == "function" then
-    called = pcall(Settings.OpenToCategory, id)
-  end
-  if not called then return false end
-  C_Timer.After(0, function()
-    local sp = rawget(_G, "SettingsPanel")
-    if not (type(sp) == "table" and sp.IsShown and sp:IsShown()) and fallback then
-      xpcall(fallback, geterrorhandler())
-    end
-  end)
-  return true
-end
-
--- Cambia una opcion por la API Settings (asi la pagina de opciones y sus efectos quedan al dia) o, sin ella,
--- directamente en GoldFinderForeverDB.
-local function SetOption(key, value)
-  if optionsCategory and Settings.SetValue and pcall(Settings.SetValue, "GoldFinderForever_" .. key, value)
-      and GoldFinderForeverDB[key] == value then
-    return
-  end
-  GoldFinderForeverDB[key] = value
-  for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-end
+-- Options > AddOns page (features/settings/options.lua); it goes after Vendor, which its rows refresh.
+Options = GF.InitOptions({
+  uiInstances = uiInstances,
+  UpdateTracker = function(...) return UpdateTracker(...) end,
+  Char = function(...) return Char(...) end,
+  BankerName = BankerName,
+  ResolveFullName = function(...) return ResolveFullName(...) end,
+  FirstName = FirstName,
+  InvalidateRoutes = function(...) return InvalidateRoutes(...) end,
+  Vendor = Vendor,
+})
 
 local namesPending = false   -- a redraw for arrived item names is already scheduled
 local nameTries = {}         -- redraws already made per item id for its name
@@ -4663,7 +4163,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2)
     C_Timer.After(2, function()
       pcall(ReadSkills); xpcall(UpdateTracker, geterrorhandler())
       -- despues de leer las profesiones y ordenar las fichas: la pagina lista profesiones y personajes
-      local okO, errO = pcall(RegisterOptions)
+      local okO, errO = pcall(Options.Register)
       if not okO then Print(format(L["opt.registerFailed"], tostring(errO))) end
     end)
     -- la API de SkillUp puede tardar en estar lista tras entrar: se lee varias veces durante el primer minuto
@@ -4764,7 +4264,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
   elseif cmd == "ruta" or cmd == "route" then
     local n = tonumber(rest)
     if n and n >= 5 and n <= 100 then
-      SetOption("routeSpan", math.floor(n))
+      Options.Set("routeSpan", math.floor(n))
       Print(format(L["cmd.routeSet"], Cfg("routeSpan")))
     else
       Print(L["cmd.routeUsage"])
@@ -4772,7 +4272,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
   elseif cmd == "tope" or cmd == "cap" then
     local n = tonumber(rest)
     if n and n >= 0 and n <= 1000 then
-      SetOption("sellCap", math.floor(n))
+      Options.Set("sellCap", math.floor(n))
       Print(format(L["cmd.capSet"], Cfg("sellCap")))
     else
       Print(L["cmd.capUsage"])
@@ -4785,7 +4285,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
         if GoldFinderWindow and u:GetParent() == GoldFinderWindow then pcall(u.open, "ajustes") end
       end
     end
-    if not OpenOptions(inWindow) then inWindow() end
+    if not Options.Open(inWindow) then inWindow() end
   elseif cmd == "redraws" then
     -- diagnostic: the first call starts counting what asks the windows to redraw, the second one reports it
     if GF.redrawProbe then

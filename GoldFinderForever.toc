@@ -54,6 +54,8 @@ features/auction/tab.lua
 features/auction/materials.lua
 features/trainer/marks.lua
 features/professions/tabs.lua
+features/settings/page.lua
+features/settings/options.lua
 features/guide/hybrid.lua
 features/route/helpers.lua
 features/route/plan.lua
