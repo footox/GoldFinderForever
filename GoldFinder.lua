@@ -479,7 +479,8 @@ local function SkillUpData()
           local e = map[it.itemID]
           if not e then e = { need = 0, profs = {}, target = l.target }; map[it.itemID] = e end
           e.need = e.need + (it.need or 0)
-          e.profs[#e.profs + 1] = l.profession
+          -- una lista puede traer el mismo objeto en dos filas (existencias limitadas): la profesion va una vez
+          if e.profs[#e.profs] ~= l.profession then e.profs[#e.profs + 1] = l.profession end
           e.target = l.target
         end
       end
