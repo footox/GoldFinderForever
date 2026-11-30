@@ -154,7 +154,6 @@ function GF.InitMainWindow(d)
         bScan:Enable()
         scanBar:Hide()
         if st and st.pct == 1 then pcall(ui.refresh) end   -- "Ultimo escaneo: hace 0 min"
-        if st and st.failed then Print(L["scan.failedProgress"]) end
       end
     end
 

@@ -2278,9 +2278,7 @@ GF.InitProfTabs({
 
 -- el progreso del escaneo se escucha una vez y se reparte a todas las ventanas
 pcall(GF.ScanProgress.Start, function(st)
-  for _, u in ipairs(uiInstances) do
-    if u.scanUpdate then pcall(u.scanUpdate, st) end
-  end
+  GF.ScanProgress.Broadcast(st, uiInstances, function() Print(L["scan.failedProgress"]) end)
 end)
 
 GF.InitAuctionTab({
