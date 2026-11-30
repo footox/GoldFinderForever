@@ -7,7 +7,8 @@ local _, GF = ...
 -- d: Char, Sess, BagRows, MarkSessionBaseline, StartFullScan, MakeSummary, MakeList, MakeSettings, OpenOptions,
 --    NextStepList, Counts, AHApi, ItemLink, SourceText, LearnText, SearchMaterials, SendShoppingList, CapCost, ProfOn,
 --    RouteFor, RecipeLookup, SkillUpChance, RecipeColor, MaterialRows, SellItem, BankerName, UnsavedUnits, ScanAgeText,
---    OpenProfession, ResetMissing, MissingState
+--    OpenProfession, ResetMissing, MissingState; for the auction Craft view also AH_CUT, BuyPrice, History, Money,
+--    RefPrice, SellQty, TSMValue, VendorBuy, VendorPrice
 -- Returns { Create = CreateUI(parent, opts) }.
 function GF.InitMainWindow(d)
   local UI = GF.UI
@@ -80,10 +81,12 @@ function GF.InitMainWindow(d)
   local function CreateUI(parent, opts)
     -- VISTAS DE LA CASA DE SUBASTAS
     -- Compras sale en la subasta si su pestana esta activa o si faltan materiales para el paso actual
-    -- (es donde se compran); el resto de vistas (Resumen, Fabricar, Ruta, Sesion) viven en otras ventanas.
+    -- (es donde se compran); el resto de vistas (Resumen, Ruta, Sesion) viven en otras ventanas.
     local function AHViewKeys(shoppingOn, missing)
       local keys = { "bolsas" }
       if shoppingOn or missing then keys[#keys + 1] = "compras" end
+      -- Fabricar aqui es otra vista: si compensa comprar los materiales (features/auction/craft.lua)
+      if Cfg("craftTab") then keys[#keys + 1] = "fabricar" end
       -- with the extra Materials window next to the auction house, Materials does not take a view here
       if not Cfg("auctionMaterials") then keys[#keys + 1] = "cuero" end
       return keys
@@ -324,6 +327,7 @@ function GF.InitMainWindow(d)
       KEEP = BLUE .. L["verdict.KEEP"] .. "|r", NONE = DIM .. L["win.noData"] .. "|r",
     }
 
+    local craftView
     ui.loaders = {
       resumen = function()
         local s = ui.summary
@@ -529,6 +533,10 @@ function GF.InitMainWindow(d)
       end,
 
       fabricar = function()
+        if auction then
+          craftView = craftView or GF.InitCraftView(d)
+          return craftView.Show(ui)
+        end
         ui.list.setHeaders(L["win.hCraft"], L["win.hCanMake"], L["win.hWorthEa"], L["win.hProfitEa"])
         local rows = {}
         for prof, pd in pairs(Char().prof) do

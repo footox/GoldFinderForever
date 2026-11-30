@@ -1392,12 +1392,13 @@ GF.InitAuction({
 
 local ROW_H, ACT_W = 30, 112
 -- Las columnas se estrechan cuando hay poco ancho (por ejemplo dentro de la casa de subastas).
-local function PlaceCols(owner, name, c1, c2, c3, hasIcon, w, act, c1w)
+local function PlaceCols(owner, name, c1, c2, c3, hasIcon, w, act, c1w, c2w)
   act = act or ACT_W   -- espacio de los botones (poco si la lista no tiene botones)
   local narrow = (w or 900) < 720
   -- estrecho (por ejemplo la pestana de la subasta con su panel lateral): columnas cortas para que el nombre quepa
   local w3, w2, w1 = narrow and 96 or 150, narrow and 78 or 150, narrow and 46 or 110
-  if c1w then w1 = c1w end   -- a view that needs a wider first column (prices per unit) asks for it
+  if c1w then w1 = c1w end   -- a view that needs another first column width (prices per unit) asks for it
+  if c2w then w2 = c2w end   -- and a narrower second one when its names need the room
   c3:ClearAllPoints(); c3:SetPoint("RIGHT", owner, "RIGHT", -act, 0); c3:SetWidth(w3); c3:SetJustifyH("RIGHT")
   c2:ClearAllPoints(); c2:SetPoint("RIGHT", owner, "RIGHT", -(act + w3 + 8), 0); c2:SetWidth(w2); c2:SetJustifyH("RIGHT")
   c1:ClearAllPoints(); c1:SetPoint("RIGHT", owner, "RIGHT", -(act + w3 + w2 + 16), 0); c1:SetWidth(w1); c1:SetJustifyH("RIGHT")
@@ -1427,9 +1428,10 @@ local function MakeList(parent)
   local curW = 700
   local curAct = ACT_W
   local curC1   -- width asked for the first number column by the current view (nil: the default)
+  local curC2   -- the same for the second one
   local function relayout()
-    PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1)
-    for _, r in ipairs(rowFrames) do PlaceCols(r, r.name, r.c1, r.c2, r.c3, true, curW, curAct, curC1) end
+    PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1, curC2)
+    for _, r in ipairs(rowFrames) do PlaceCols(r, r.name, r.c1, r.c2, r.c3, true, curW, curAct, curC1, curC2) end
   end
   sf:SetScript("OnSizeChanged", function(_, w)
     if w and w > 0 then content:SetWidth(w); curW = w; relayout() end
@@ -1457,7 +1459,7 @@ local function MakeList(parent)
     row.icon:SetPoint("LEFT", row, "LEFT", 10, 0)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     row.name, row.c1, row.c2, row.c3 = Text(row, 12), Text(row, 12), Text(row, 12), Text(row, 12)
-    PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1)
+    PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1, curC2)
     row.act = {}
     for k = 1, 2 do
       local b = Btn(row, "", 50, 20)
@@ -1491,9 +1493,13 @@ local function MakeList(parent)
   function v.setHeaders(a, b, c, d)
     hName:SetText(a or ""); h1:SetText(b or ""); h2:SetText(c or ""); h3:SetText(d or "")
     if curC1 then curC1 = nil; relayout() end
+    if curC2 then curC2 = nil; relayout() end
   end
   function v.setC1Width(px)
     if curC1 ~= px then curC1 = px; relayout() end
+  end
+  function v.setC2Width(px)
+    if curC2 ~= px then curC2 = px; relayout() end
   end
 
   function v.setRows(data, emptyMsg)
@@ -2181,6 +2187,19 @@ local CreateUI = GF.InitMainWindow({
   UnsavedUnits = function(...) return UnsavedUnits(...) end,
   ScanAgeText = function(...) return ScanAgeText(...) end,
   OpenProfession = function(...) return OpenProfession(...) end,
+  -- vista Fabricar de la subasta (features/auction/craft.lua)
+  AH_CUT = AH_CUT,
+  BuyPrice = function(...) return BuyPrice(...) end,
+  History = function(id)
+    local db = Auctionator and Auctionator.Database and Auctionator.Database.db
+    return db and db[tostring(id)]
+  end,
+  Money = function(...) return Money(...) end,
+  RefPrice = function(...) return RefPrice(...) end,
+  SellQty = function(...) return SellQty(...) end,
+  TSMValue = function(...) return TSMValue(...) end,
+  VendorBuy = function(id) return GoldFinderForeverDB.vendorBuy and GoldFinderForeverDB.vendorBuy[id] end,
+  VendorPrice = function(...) return VendorPrice(...) end,
 }).Create
 
 local function ToggleWindow()

@@ -18,7 +18,7 @@ GoldFinder Forever reads your bags and the auction prices and tells you, item by
 
 - **Advice on every item**: vendor, auction or keep, with the reason (used by your profession, an alt or a quest).
 - **Merchant panel**: what is worth selling to the vendor, with Sell and Keep buttons.
-- **Auction house**: a GoldFinder tab with one-click posting (price and quantity worked out like a TSM operation). If your last scan is old, the first click checks the live price and the second one posts. A collapsible side panel holds the navigation and the posting options, and the Scan button shows its progress.
+- **Auction house**: a GoldFinder tab with one-click posting (price and quantity worked out like a TSM operation). If your last scan is old, the first click checks the live price and the second one posts. Under your minimum price the click asks first, showing what you would receive and lose, and posts only if you accept. A Craft view says whether buying the materials of your recipes and crafting pays, how many crafts earn your gold goal, and sends the materials to an Auctionator shopping list. A collapsible side panel holds the navigation and the posting options, and the Scan button shows its progress.
 - **Mailbox** (off by default): send what should be auctioned to your banker character, with a checkbox per item.
 - **Bags**: an X button hides an item from the list (per character) and a Show button brings it back.
 - **Materials**: leather, cloth, ore and herbs with their auction price, the value of a stack and the advice; it opens on the category of your professions.
@@ -89,6 +89,7 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 ### Unreleased
 
 **Features**
+- The auction house tab has a Craft view: for each recipe you know, whether buying the materials and crafting pays, the gain per craft, on how many saved days it made a gain, how many crafts earn your goal (1 gold by default, set it in the side panel) and, with TradeSkillMaster, how well the item sells (when the vendor pays at least as much as the auction house would leave you, it says "vendor" and counts it as a sure sale). Hover a row for the materials, what you invest and the price above which you stop earning; List sends the ones bought at the auction house to an Auctionator shopping list named "GoldFinder - Craft". Nothing is bought for you.
 - Posting under your minimum price now asks first: the Post button stays active and opens a window with the price, what you receive after the cut, what the vendor pays, the deposit and how much you would lose, with Post and Cancel. Nothing is posted unless you accept.
 
 **Fixes**

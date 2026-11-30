@@ -122,6 +122,10 @@ if cols then
   check("a wide list keeps its own wide default", e1.width == 110)
   local _, f1 = place(900, 8, 80)
   check("the request also applies to a wide list", f1.width == 80)
+  local owner, n3, h1, h2, h3 = region(), region(), region(), region(), region()
+  PlaceCols(owner, n3, h1, h2, h3, true, 560, 8, 76, 56)
+  check("a view can ask for a narrower second column", h1.width == 76 and h2.width == 56 and h3.width == 96)
+  check("the name column takes that room", n3.points[2][4] == -(8 + 96 + 56 + 76 + 24))
   local _, g1, g2, g3 = place(nil, nil, nil)
   check("no width and no reserve still lays out", g1.width == 110 and g2.width == 150 and g3.width == 150)
 end
@@ -131,9 +135,10 @@ local sh = main:find("function v.setHeaders(a, b, c, d)", 1, true)
 local shEnd = sh and main:find("function v.setC1Width(px)", sh, true)
 local shBody = (sh and shEnd) and main:sub(sh, shEnd) or ""
 check("setHeaders drops a width asked by the previous view", shBody:find("if curC1 then curC1 = nil; relayout() end", 1, true) ~= nil)
+check("setHeaders drops the second width too", shBody:find("if curC2 then curC2 = nil; relayout() end", 1, true) ~= nil)
 check("a list view can ask for a column width", main:find("function v.setC1Width(px)", 1, true) ~= nil
-  and main:find("PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1)", 1, true) ~= nil
-  and main:find("PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1)", 1, true) ~= nil)
+  and main:find("PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1, curC2)", 1, true) ~= nil
+  and main:find("PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1, curC2)", 1, true) ~= nil)
 local l0 = main:find("    cuero = function()", 1, true)
 local l1 = l0 and main:find("    end,", l0, true)
 local ld = (l0 and l1) and main:sub(l0, l1) or ""

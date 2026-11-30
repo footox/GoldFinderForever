@@ -33,6 +33,7 @@ core/shopping.lua
 core/recipe_source.lua
 core/recipe_known.lua
 core/auction.lua
+core/craft_deals.lua
 core/proftabs.lua
 core/guide.lua
 core/guide_search.lua
@@ -48,6 +49,7 @@ ui/widgets.lua
 features/vendor/panel.lua
 features/mail/panel.lua
 features/auction/post.lua
+features/auction/craft.lua
 features/auction/sidepanel.lua
 features/auction/scanprogress.lua
 features/auction/tab.lua

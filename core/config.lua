@@ -24,6 +24,7 @@ GF.DEFAULTS = {
   sellPanel = true,     -- panel junto al vendedor con lo que conviene venderle (cada objeto con su boton Vender)
   useSkillUp = false,   -- opcional: usar la lista de materiales de SkillUp Forever (si esta instalado) para decidir que guardar
   craftTab = true,      -- pestana Fabricar (que compensa fabricar con tus materiales)
+  craftGoal = 1,        -- oro: meta de la vista Fabricar de la subasta (cuantas fabricaciones la alcanzan)
   routeTab = true,      -- pestana Ruta (planificador de ruta de profesion)
   profTabs = true,      -- pestanas Ruta y Fabricar tambien en la ventana de profesiones (si su pestana esta activa)
   routeSpan = 25,       -- puntos de habilidad que planifica la ruta

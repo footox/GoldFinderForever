@@ -27,9 +27,33 @@ check("extra window on: never a Materials view", not keys(true, true):find("cuer
 OPT.auctionMaterials = nil
 check("an unset option counts as off: Materials stays in the tab", keys(false, false) == "bolsas,cuero")
 OPT.auctionMaterials = false
-check("never Resumen, Fabricar, Ruta, Sesion or Ajustes", not keys(true, true):find("resumen")
+check("never Resumen, Ruta, Sesion or Ajustes; no Fabricar with its tab off", not keys(true, true):find("resumen")
   and not keys(true, true):find("fabricar") and not keys(true, true):find("ruta")
   and not keys(true, true):find("sesion") and not keys(true, true):find("ajustes"))
+OPT.craftTab = true
+check("Craft tab on: Fabricar after Compras", keys(true, false) == "bolsas,compras,fabricar,cuero"
+  and keys(false, false) == "bolsas,fabricar,cuero")
+OPT.craftTab = nil
+-- wiring of the Craft view: load order, side panel and every value the view asks the main file for
+local function read(p) return (assert(io.open(p, "rb")):read("*a"):gsub("\r\n", "\n")) end
+local toc, side, view = read("GoldFinderForever.toc"), read("features/auction/sidepanel.lua"), read("features/auction/craft.lua")
+local function at(s) return toc:find(s, 1, true) or 0 end
+check("toc: logic and view load before the main window", at("core/craft_deals.lua") > 0
+  and at("features/auction/craft.lua") > 0 and at("features/auction/craft.lua") < at("features/window/main.lua"))
+check("side panel: Fabricar view and goal option", side:find('{ "fabricar", "tab.craft" }', 1, true) ~= nil
+  and side:find('{ "craftGoal", "side.goal"', 1, true) ~= nil)
+check("main window: the auction tab draws the Craft view", src:find("GF.InitCraftView(d)", 1, true) ~= nil)
+local main = read("GoldFinder.lua")
+local from = assert(main:find("GF.InitMainWindow({", 1, true))
+local deps = main:sub(from, assert(main:find("}).Create", from, true)))
+local missing, asked = {}, 0
+for name in view:gmatch("%f[%w_]d%.([%a_][%w_]*)") do
+  asked = asked + 1
+  if not deps:find("\n  " .. name .. " = ", 1, true) and not deps:find(" " .. name .. " = ", 1, true) then
+    missing[#missing + 1] = name
+  end
+end
+check("main file passes everything the view uses: " .. table.concat(missing, " "), asked > 0 and #missing == 0)
 
 local rows = {
   { id = 1, verdict = "VENDOR" }, { id = 2, verdict = "KEEP" }, { id = 3, verdict = "AH", toBanker = true },
