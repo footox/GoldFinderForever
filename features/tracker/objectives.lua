@@ -103,14 +103,22 @@ function GF.InitObjectives(d)
   end
 
   -- MARCO PROPIO con el estilo del seguimiento (sin ForeverCore): cabecera, entradas pulsables y lineas
-  local function Font(name, fallback) return rawget(_G, name) and name or fallback end
+  -- Otro addon puede dejar las fuentes compartidas del seguimiento en 1 px (el de EllesmereUI lo hace): en cada
+  -- pasada se mira el tamano y, si no se lee, se usa una fuente normal del juego.
+  local MIN_FONT_SIZE = 8
+  local function UseFont(fs, shared, fallback)
+    local font = rawget(_G, shared)
+    local size = font and font.GetFont and select(2, font:GetFont())
+    fs:SetFontObject((type(size) == "number" and size >= MIN_FONT_SIZE) and font or rawget(_G, fallback))
+    fs:SetJustifyH("LEFT")
+  end
   local function Fallback()
     local f = OB.frame
     if f then return f end
     f = CreateFrame("Frame", "GoldFinderObjectives", UIParent)
     f:SetSize(260, 30)
     f:SetFrameStrata("LOW")
-    f.head = f:CreateFontString(nil, "OVERLAY", Font("ObjectiveTrackerHeaderFont", "GameFontNormal"))
+    f.head = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.head:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -6)
     f.head:SetText("GoldFinder Forever")
     f.rule = f:CreateTexture(nil, "ARTWORK")
@@ -133,10 +141,9 @@ function GF.InitObjectives(d)
     if b then return b end
     b = CreateFrame("Button", nil, f)
     b:SetSize(240, 16)
-    b.text = b:CreateFontString(nil, "OVERLAY", Font("ObjectiveTrackerLineFont", "GameFontNormalSmall"))
+    b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     b.text:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     b.text:SetWidth(240)
-    b.text:SetJustifyH("LEFT")
     b:SetScript("OnClick", function(self) OpenGuide(self.prof) end)
     b:SetScript("OnEnter", function(self)
       self.text:SetTextColor(1, 1, 1)
@@ -156,9 +163,8 @@ function GF.InitObjectives(d)
   local function Line(f, i)
     local l = f.lines[i]
     if l then return l end
-    l = f:CreateFontString(nil, "OVERLAY", Font("ObjectiveTrackerLineFont", "GameFontHighlightSmall"))
+    l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     l:SetWidth(230)
-    l:SetJustifyH("LEFT")
     f.lines[i] = l
     return l
   end
@@ -177,6 +183,7 @@ function GF.InitObjectives(d)
     local f = Fallback()
     if #OB.blocks == 0 then f:Hide(); return end
     Place(f)
+    UseFont(f.head, "ObjectiveTrackerHeaderFont", "GameFontNormal")
     local hc = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Header
     local nc = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Normal
     local cc = OBJECTIVE_TRACKER_COLOR and OBJECTIVE_TRACKER_COLOR.Complete
@@ -184,6 +191,7 @@ function GF.InitObjectives(d)
     for i, b in ipairs(OB.blocks) do
       local e = Entry(f, i)
       e.prof = b.id
+      UseFont(e.text, "ObjectiveTrackerLineFont", "GameFontNormalSmall")
       e.text:SetText(b.header)
       if hc then e.text:SetTextColor(hc.r, hc.g, hc.b) else e.text:SetTextColor(1, 0.82, 0) end
       local h = math.max(14, e.text:GetStringHeight() or 14)
@@ -195,6 +203,7 @@ function GF.InitObjectives(d)
       for _, ln in ipairs(b.lines) do
         nl = nl + 1
         local l = Line(f, nl)
+        UseFont(l, "ObjectiveTrackerLineFont", "GameFontHighlightSmall")
         l:SetText("- " .. ln.text)
         local c = ln.kind == "ready" and cc or nc
         if c then l:SetTextColor(c.r, c.g, c.b) else l:SetTextColor(0.8, 0.8, 0.8) end

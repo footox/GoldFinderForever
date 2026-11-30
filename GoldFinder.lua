@@ -246,6 +246,8 @@ end
 
 local missingNow = {}   -- ids whose name was missing in the drawing in progress
 local nameMissing = false   -- se activa si algun nombre de objeto aun no esta cargado
+local function ResetMissing() nameMissing = false; missingNow = {} end
+local function MissingState() return nameMissing, missingNow end
 -- Respaldo para objetos que el cliente aun no conoce (GetItemInfo no devuelve nada): el tooltip
 -- si los pregunta al servidor, asi que se lee el nombre de un tooltip oculto.
 local scanTip
@@ -411,14 +413,19 @@ end
 -- Profesiones del personaje y su habilidad, sin abrir ninguna ventana (como hacen Zygor y otros addons).
 -- Las recetas y materiales solo se memorizan al abrir la ventana de cada profesion.
 local skillSess = {}   -- por profesion: habilidad al empezar la sesion, hora, ultima subida
+-- skill lines of the primary professions: the only ones a character can drop to learn another
+local PRIMARY = { [164] = true, [165] = true, [171] = true, [182] = true, [186] = true, [197] = true,
+  [202] = true, [333] = true, [393] = true }
 local function ReadSkills()
   if not (GetProfessions and GetProfessionInfo and GoldFinderForeverDB) then return end
   local P = Char().prof
   local idx = { GetProfessions() }
+  local names, lines, complete = {}, {}, true
   for i = 1, 6 do
     local index = idx[i]
     if index then
       local name, _, rank, maxRank, _, _, skillLine = GetProfessionInfo(index)
+      if name and rank and skillLine then names[name], lines[skillLine] = true, true else complete = false end
       if name and rank then
         local e = P[name]
         if not e then e = { reagents = {}, count = 0 }; P[name] = e end
@@ -433,6 +440,13 @@ local function ReadSkills()
         end
         if skillLine then e.skillLine = skillLine end
       end
+    end
+  end
+  -- forget the primary professions the game no longer reports; an empty or incomplete read proves nothing
+  if not (complete and next(lines)) then return end
+  for name, e in pairs(P) do
+    if PRIMARY[e.skillLine] and not lines[e.skillLine] and not names[name] then
+      P[name], skillSess[name] = nil, nil
     end
   end
 end
@@ -465,7 +479,8 @@ local function SkillUpData()
           local e = map[it.itemID]
           if not e then e = { need = 0, profs = {}, target = l.target }; map[it.itemID] = e end
           e.need = e.need + (it.need or 0)
-          e.profs[#e.profs + 1] = l.profession
+          -- una lista puede traer el mismo objeto en dos filas (existencias limitadas): la profesion va una vez
+          if e.profs[#e.profs] ~= l.profession then e.profs[#e.profs + 1] = l.profession end
           e.target = l.target
         end
       end
@@ -1044,7 +1059,8 @@ local function TipAdvice(tooltip, data)
   local link = GF.TooltipItemLink(data, tooltip)
   local d = Decide(id, bags, bank, false, link)
   if d.verdict == "NONE" then
-    if d.reason then tooltip:AddLine("GoldFinder: " .. d.reason, 0.6, 0.6, 0.6) end
+    local reason = GF.TipReason(d, GF.TooltipIsBound(tooltip))
+    if reason then tooltip:AddLine("GoldFinder: " .. reason, 0.6, 0.6, 0.6) end
     RecipeLines(tooltip, id)   -- a recipe is not only a thing to keep: who already knows it matters for any advice
     return
   end
@@ -1389,12 +1405,13 @@ GF.InitAuction({
 
 local ROW_H, ACT_W = 30, 112
 -- Las columnas se estrechan cuando hay poco ancho (por ejemplo dentro de la casa de subastas).
-local function PlaceCols(owner, name, c1, c2, c3, hasIcon, w, act, c1w)
+local function PlaceCols(owner, name, c1, c2, c3, hasIcon, w, act, c1w, c2w)
   act = act or ACT_W   -- espacio de los botones (poco si la lista no tiene botones)
   local narrow = (w or 900) < 720
   -- estrecho (por ejemplo la pestana de la subasta con su panel lateral): columnas cortas para que el nombre quepa
   local w3, w2, w1 = narrow and 96 or 150, narrow and 78 or 150, narrow and 46 or 110
-  if c1w then w1 = c1w end   -- a view that needs a wider first column (prices per unit) asks for it
+  if c1w then w1 = c1w end   -- a view that needs another first column width (prices per unit) asks for it
+  if c2w then w2 = c2w end   -- and a narrower second one when its names need the room
   c3:ClearAllPoints(); c3:SetPoint("RIGHT", owner, "RIGHT", -act, 0); c3:SetWidth(w3); c3:SetJustifyH("RIGHT")
   c2:ClearAllPoints(); c2:SetPoint("RIGHT", owner, "RIGHT", -(act + w3 + 8), 0); c2:SetWidth(w2); c2:SetJustifyH("RIGHT")
   c1:ClearAllPoints(); c1:SetPoint("RIGHT", owner, "RIGHT", -(act + w3 + w2 + 16), 0); c1:SetWidth(w1); c1:SetJustifyH("RIGHT")
@@ -1424,9 +1441,10 @@ local function MakeList(parent)
   local curW = 700
   local curAct = ACT_W
   local curC1   -- width asked for the first number column by the current view (nil: the default)
+  local curC2   -- the same for the second one
   local function relayout()
-    PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1)
-    for _, r in ipairs(rowFrames) do PlaceCols(r, r.name, r.c1, r.c2, r.c3, true, curW, curAct, curC1) end
+    PlaceCols(head, hName, h1, h2, h3, true, curW, curAct, curC1, curC2)
+    for _, r in ipairs(rowFrames) do PlaceCols(r, r.name, r.c1, r.c2, r.c3, true, curW, curAct, curC1, curC2) end
   end
   sf:SetScript("OnSizeChanged", function(_, w)
     if w and w > 0 then content:SetWidth(w); curW = w; relayout() end
@@ -1454,7 +1472,7 @@ local function MakeList(parent)
     row.icon:SetPoint("LEFT", row, "LEFT", 10, 0)
     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     row.name, row.c1, row.c2, row.c3 = Text(row, 12), Text(row, 12), Text(row, 12), Text(row, 12)
-    PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1)
+    PlaceCols(row, row.name, row.c1, row.c2, row.c3, true, curW, curAct, curC1, curC2)
     row.act = {}
     for k = 1, 2 do
       local b = Btn(row, "", 50, 20)
@@ -1488,9 +1506,13 @@ local function MakeList(parent)
   function v.setHeaders(a, b, c, d)
     hName:SetText(a or ""); h1:SetText(b or ""); h2:SetText(c or ""); h3:SetText(d or "")
     if curC1 then curC1 = nil; relayout() end
+    if curC2 then curC2 = nil; relayout() end
   end
   function v.setC1Width(px)
     if curC1 ~= px then curC1 = px; relayout() end
+  end
+  function v.setC2Width(px)
+    if curC2 ~= px then curC2 = px; relayout() end
   end
 
   function v.setRows(data, emptyMsg)
@@ -1842,8 +1864,6 @@ local function SetDestination(e)
   Print(format(L["dest.line"], d.zone, x, y, title, ok and "" or L["dest.noMark"], warn))
 end
 
-local trackerRows = {}
-local TRACK_W = 306
 local function LearnText(e)
   local l = e.learn
   if not l or not (l.zone or l.npc or l.item) then return L["obj.learnFirst"] end
@@ -1993,135 +2013,11 @@ local function LeaveText(e)
   return out
 end
 
-local readyState = {}   -- por paso: tenia ya todos los materiales? (para avisar solo al conseguirlos)
-local lastStep = {}   -- ultimo tramo mostrado por profesion (para avisar al completarlo)
-
--- "+5 esta sesion - 12 pts para 100 - ~8 min"
-local function SessionLine(e)
-  local ss = skillSess[e.prof]
-  if not ss or not ss.start then return "" end
-  local parts = {}
-  local gain = e.rank - ss.start
-  if gain > 0 then parts[#parts + 1] = format(L["sess.gain"], gain) end
-  if e.upto and e.upto > e.rank then
-    local left = e.upto - e.rank
-    local el = GetTime() - ss.t
-    if gain >= 2 and el > 60 then
-      local mins = left / (gain / el) / 60
-      parts[#parts + 1] = "|cffb3b3b3" .. (mins < 1 and "<1 min" or format("~%d min", math.ceil(mins))) .. "|r"
-    end
-  end
-  return table.concat(parts, "  ")
-end
-
-local function TrackerRow(f, i)
-  local r = trackerRows[i]
-  if r then return r end
-  r = CreateFrame("Button", nil, f)
-  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  r:SetWidth(TRACK_W)
-  local hl = Skin.Quest(r:CreateTexture(nil, "HIGHLIGHT"), 1, 0.82, 0.25, 0.6)
-  hl:SetAllPoints()
-  r.text = Text(r, 12, PAL.text)
-  r.text:SetPoint("TOPLEFT", 0, 0)
-  r.text:SetWidth(TRACK_W)
-  r.text:SetWordWrap(true)
-  r.text:SetJustifyV("TOP")
-  r.text:SetSpacing(3)
-  r.barBg = Flat(r, "BACKGROUND", { 1, 1, 1, 0.10 })
-  r.barBg:SetHeight(4)
-  r.barBg:SetPoint("BOTTOMLEFT")
-  r.barBg:SetPoint("BOTTOMRIGHT")
-  r.bar = Skin.Bar(Flat(r, "ARTWORK", { 1, 0.82, 0.25, 1 }))
-  r.bar:SetHeight(4)
-  r.bar:SetPoint("BOTTOMLEFT")
-  r.flashTex = Flat(r, "BACKGROUND", { 0.35, 0.92, 0.55, 1 })
-  r.flashTex:SetAllPoints()
-  r.flashTex:SetAlpha(0)
-  function r:Flash()
-    self.ft = 1.5
-    self:SetScript("OnUpdate", function(sf, dt)
-      sf.ft = sf.ft - dt
-      if sf.ft <= 0 then
-        sf.flashTex:SetAlpha(0)
-        sf:SetScript("OnUpdate", nil)
-      else
-        sf.flashTex:SetAlpha(0.35 * sf.ft / 1.5)
-      end
-    end)
-  end
-  r:SetScript("OnClick", function(self, btn)
-    local e = self.entry
-    if not e then return end
-    if IsControlKeyDown() then OpenGuide(e.prof); return end
-    if e.gather then
-      if btn == "LeftButton" then SetDestination(e) end
-      return
-    end
-    if btn == "RightButton" then SearchMaterials(e)
-    elseif IsShiftKeyDown() and Destination(e) then SetDestination(e)
-    else OpenProfession(e) end
-  end)
-  r:SetScript("OnEnter", function(self)
-    local e = self.entry
-    if not e then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(e.prof .. " " .. e.rank, 1, 0.82, 0.25)
-    if e.game then
-      GameTooltip:AddLine(format(L["trk.cheapest"], StepText(e)), 1, 1, 1, true)
-    else
-      GameTooltip:AddLine(format(L["trk.next"], StepText(e), e.upto), 1, 1, 1, true)
-    end
-    if e.train then GameTooltip:AddLine(TrainText(e), 1, 0.65, 0.25, true) end
-    if e.unknown then
-      GameTooltip:AddLine(format(L["trk.unknown"], LearnText(e)), 1, 0.4, 0.4, true)
-    end
-    if #e.mats > 0 then
-      GameTooltip:AddLine(" ")
-      GameTooltip:AddLine(e.game and L["trk.matsCraft"] or L["trk.matsBand"], 0.7, 0.7, 0.7)
-      for _, m in ipairs(e.mats) do
-        local nm = C_Item.GetItemInfo(m.id) or ("item:" .. m.id)
-        local done = m.have >= m.need
-        GameTooltip:AddDoubleLine(nm, m.have .. " / " .. m.need,
-          1, 1, 1, done and 0.35 or 1, done and 0.92 or 0.65, done and 0.55 or 0.25)
-      end
-    end
-    local shown = false
-    for _, m in ipairs(e.mats) do
-      if m.have < m.need then
-        local st = (SourceText(m.id):gsub("^\n", ""))
-        if st ~= "" then
-          if not shown then GameTooltip:AddLine(" "); shown = true end
-          GameTooltip:AddLine((C_Item.GetItemInfo(m.id) or "") .. ": " .. st, 0.42, 0.71, 1, true)
-        end
-      end
-    end
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(L["trk.ctrl"], 0.7, 0.7, 0.7)
-    if Destination(e) then
-      GameTooltip:AddLine(e.gather and L["trk.clickMap"] or L["trk.shiftMap"], 0.7, 0.7, 0.7)
-    end
-    if not e.gather then
-      GameTooltip:AddLine(" ")
-      GameTooltip:AddLine(L["trk.openClose"], 0.7, 0.7, 0.7)
-      GameTooltip:AddLine(L["trk.rightClick"], 0.7, 0.7, 0.7)
-    end
-    GameTooltip:Show()
-  end)
-  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  trackerRows[i] = r
-  return r
-end
-
 ---------------------------------------------------------------------------
 -- GUIA DE PROFESION: todos los pasos a la vista (hechos, actual y proximos), con materiales,
 -- recetas por aprender e instructores. Se abre con /gff guia, el boton "G" o Ctrl+clic en la
 -- ventana flotante. Clic en un paso: marca su destino; clic derecho: busca sus materiales.
 ---------------------------------------------------------------------------
-local guideRows = {}
-local GUIDE_W = 580
-local guideProf
-
 -- Profesiones con guia: las de la lista propia (GoldFinderGuides), las de fabricar cuyas recetas ya conoce el
 -- addon y las de recoleccion con zonas
 local function GuideKey(prof)
@@ -2161,101 +2057,6 @@ local BuildGuide = GF.InitGuide({
   WhereText = function(...) return WhereText(...) end,
 }).BuildGuide
 
-local function GuideRow(content, i)
-  local r = guideRows[i]
-  if r then return r end
-  r = CreateFrame("Button", nil, content)
-  r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  r:SetWidth(GUIDE_W - 14)
-  -- paso actual: resaltado de la lista de misiones en dorado
-  r.bg = Skin.Quest(r:CreateTexture(nil, "BACKGROUND"), 1, 0.82, 0.25, 0.45)
-  r.bg:SetAllPoints()
-  r.curBar = Flat(r, "ARTWORK", { 1, 0.82, 0.25, 1 })
-  r.curBar:SetPoint("TOPLEFT")
-  r.curBar:SetPoint("BOTTOMLEFT")
-  r.curBar:SetWidth(2)
-  r.curBar:Hide()
-  local hl = Skin.Quest(r:CreateTexture(nil, "HIGHLIGHT"))
-  hl:SetAllPoints()
-  -- paso pendiente: casilla vacia (la marca de hecho es la casilla con check)
-  r.dot = r:CreateTexture(nil, "ARTWORK")
-  r.dot:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
-  r.dot:SetSize(22, 22)
-  r.dot:SetPoint("TOPLEFT", 1, -2)
-  r.check = r:CreateTexture(nil, "OVERLAY")
-  r.check:SetTexture("Interface/Buttons/UI-CheckBox-Check")
-  r.check:SetSize(22, 22)
-  r.check:SetPoint("TOPLEFT", 1, -2)
-  r.text = Text(r, 12, PAL.text)
-  r.text:SetPoint("TOPLEFT", 28, -5)
-  r.text:SetWidth(GUIDE_W - 14 - 36)
-  r.text:SetWordWrap(true)
-  r.text:SetJustifyV("TOP")
-  r.text:SetSpacing(3)
-  -- lineas secundarias del tramo (aprender, alternativa, materiales): letra menor y apagada
-  r.sub = Text(r, 11, PAL.text)
-  r.sub:SetPoint("TOPLEFT", r.text, "BOTTOMLEFT", 0, -3)
-  r.sub:SetWidth(GUIDE_W - 14 - 36)
-  r.sub:SetWordWrap(true)
-  r.sub:SetJustifyV("TOP")
-  r.sub:SetSpacing(2)
-  r.barBg = Flat(r, "BORDER", { 1, 1, 1, 0.10 })
-  r.barBg:SetHeight(4)
-  r.barBg:SetPoint("BOTTOMLEFT", 28, 2)
-  r.barBg:SetPoint("BOTTOMRIGHT", -6, 2)
-  r.bar = Skin.Bar(Flat(r, "ARTWORK", { 1, 0.82, 0.25, 1 }))
-  r.bar:SetHeight(4)
-  r.bar:SetPoint("BOTTOMLEFT", 28, 2)
-  r:SetScript("OnClick", function(self, btn)
-    local it = self.item
-    if not it or it.kind == "tip" then return end
-    if it.kind == "section" then
-      GoldFinderGuide.cmpOpen = not GoldFinderGuide.cmpOpen
-      RefreshGuide()
-      return
-    end
-    if btn == "RightButton" then
-      if it.mats and #it.mats > 0 then SearchMaterials({ mats = it.mats }) end
-    elseif it.e and Destination(it.e) then
-      SetDestination(it.e)
-    elseif it.learn and it.learn.zone then
-      SetDestination({ prof = guideProf or "", unknown = true, learn = it.learn })
-    elseif guideProf and Char().prof[guideProf] then
-      OpenProfession({ prof = guideProf, skillLine = Char().prof[guideProf].skillLine })
-    end
-  end)
-  r:SetScript("OnEnter", function(self)
-    local it = self.item
-    if not it then return end
-    local dest = (it.e and Destination(it.e)) or (it.learn and it.learn.zone)
-    local mats = it.mats and #it.mats > 0
-    if not dest and not mats and not it.unknown then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if mats then
-      GameTooltip:AddLine(L["win.tipMats"], 0.7, 0.7, 0.7)
-      for _, m in ipairs(it.mats) do
-        local nm = C_Item.GetItemInfo(m.id) or ("item:" .. m.id)
-        local ok = m.have >= m.need
-        GameTooltip:AddDoubleLine(nm, m.have .. " / " .. m.need, 1, 1, 1, ok and 0.35 or 1, ok and 0.92 or 0.65, ok and 0.55 or 0.25)
-        if not ok then
-          local st = (SourceText(m.id):gsub("^\n", ""))
-          if st ~= "" then GameTooltip:AddLine("  " .. st, 0.42, 0.71, 1, true) end
-        end
-      end
-      GameTooltip:AddLine(" ")
-    end
-    if it.unknown then
-      GameTooltip:AddLine(format(L["win.tipUnknown"], LearnText({ learn = it.learn })), 1, 0.4, 0.4, true)
-    end
-    if dest then GameTooltip:AddLine(L["win.tipClickMap"], 0.7, 0.7, 0.7) end
-    if mats then GameTooltip:AddLine(L["win.tipClickSearch"], 0.7, 0.7, 0.7) end
-    GameTooltip:Show()
-  end)
-  r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-  guideRows[i] = r
-  return r
-end
-
 local RoutePlanFeature = GF.InitRoutePlan(setmetatable({
   Skin = Skin,
   AHApi = function(...) return AHApi(...) end,
@@ -2274,376 +2075,28 @@ local RoutePlanFeature = GF.InitRoutePlan(setmetatable({
 }, { __index = _G }))
 local FarmCombos, RouteSummary = RoutePlanFeature.FarmCombos, RoutePlanFeature.RouteSummary
 
--- Name of a material for the guide search: the game's, else the hidden tooltip's; an unknown one is asked for once.
-local askedSearch = {}
-local searchMissing = false   -- a name was unknown on the last search: the guide is drawn again a moment later, a few times at most
-local function SearchName(id)
-  local nm = C_Item.GetItemInfo(id)
-  if nm then return nm end
-  nm = TooltipName(id)
-  if nm then return nm end
-  if not askedSearch[id] and C_Item.RequestLoadItemDataByID then askedSearch[id] = true; C_Item.RequestLoadItemDataByID(id) end
-  searchMissing = true
-  return nil
-end
-
-function RefreshGuide()
-  local f = GoldFinderGuide
-  if not f or not f:IsShown() then return end
-  -- pestanas: una por profesion con guia
-  local names = {}
-  for prof in pairs(Char().prof) do
-    if ProfOn(prof) and GuideKey(prof) then names[#names + 1] = prof end
-  end
-  table.sort(names)
-  if not guideProf or not Char().prof[guideProf] or not GuideKey(guideProf) or not ProfOn(guideProf) then
-    guideProf = names[1]
-  end
-  local tn = math.max(#names, 1)
-  local tw = math.min(96, math.floor((GUIDE_W + 34 - 24 - (tn - 1) * 4) / tn))
-  for i, name in ipairs(names) do
-    local b = f.tabs[i]
-    if not b then
-      local function pick(self)
-        if self.gfTab and PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then
-          pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB)
-        end
-        guideProf = self.profName
-        f.needScroll = true
-        RefreshGuide()
-      end
-      -- marco nativo: pestanas abajo como en la ventana de personaje; si no, botones arriba
-      b = f.native and NewFrame("Button", "GoldFinderGuideTab" .. i, f, "PanelTabButtonTemplate")
-      if b then
-        b.gfTab = true
-        b:SetID(i)
-        b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
-        b:SetScript("OnClick", pick)
-      else
-        b = Btn(f, "", tw, 20, nil, pick)
-      end
-      f.tabs[i] = b
-    end
-    b.profName = name
-    b:ClearAllPoints()
-    if b.gfTab then
-      b:SetText(name)
-      -- ancho segun el texto (sin tope); solo si no caben todas se limita el ancho de cada una
-      local maxW = math.floor((GUIDE_W + 34 - 20 + 8 * (tn - 1)) / tn)
-      if PanelTemplates_TabResize then
-        pcall(PanelTemplates_TabResize, b, 16, nil, 70, (tn > 4) and maxW or nil)
-      end
-      if i == 1 then b:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 11, 2)
-      else b:SetPoint("LEFT", f.tabs[i - 1], "RIGHT", -8, 0) end
-      local fn = (name == guideProf) and PanelTemplates_SelectTab or PanelTemplates_DeselectTab
-      if fn then pcall(fn, b) end
-    else
-      b:SetSize(tw, 20)
-      if f.native then
-        b:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 12 + (i - 1) * (tw + 4), -2)
-      else
-        b:SetPoint("TOPLEFT", f, "TOPLEFT", 12 + (i - 1) * (tw + 4), -30)
-      end
-      b.label:SetWidth(tw - 4)
-      b.label:SetText(name)
-      if name == guideProf then b:LockHighlight() else b:UnlockHighlight() end
-      b.base = (name == guideProf) and { 1, 0.82, 0.25, 0.30 } or { 1, 1, 1, 0.09 }
-      b.bg:SetColorTexture(b.base[1], b.base[2], b.base[3], b.base[4])
-    end
-    b:Show()
-  end
-  for i = #names + 1, #f.tabs do f.tabs[i]:Hide() end
-
-  local pd = guideProf and Char().prof[guideProf]
-  local items = pd and BuildGuide(guideProf, pd) or nil
-  if items then
-    -- comparacion de rutas: seccion propia al final, plegada por defecto (clic en la cabecera la abre)
-    local okR, summary = pcall(RouteSummary, guideProf, GuideKey(guideProf), pd)
-    if okR and summary then
-      items[#items + 1] = { kind = "section", open = f.cmpOpen }
-      if f.cmpOpen then items[#items + 1] = { kind = "tip", text = summary } end
-    end
-  end
-  if items then
-    local combos = FarmCombos()
-    if #combos > 0 then
-      for idx, it in ipairs(items) do
-        if it.current then
-          local zoneNow = GetRealZoneText()
-          for ci = 1, math.min(2, #combos) do
-            local g = combos[ci]
-            table.insert(items, idx + ci, {
-              kind = "tip",
-              text = format(L["farm.head"], g.mob or L["farm.zone"], g.zone, ZoneTag(g.zone),
-                g.zone == zoneNow and L["farm.here"] or "", table.concat(g.list, ", ")),
-            })
-          end
-          break
-        end
-      end
-    end
-  end
-  if items and f.query and f.query ~= "" then
-    searchMissing = false
-    local found = GF.GuideBandsUsing(items, GoldFinderRecipes and GoldFinderRecipes.spells, SearchName, f.query)
-    if searchMissing then   -- names that were not loaded yet may have arrived: look again (3 times at most for what was typed)
-      searchMissing = false
-      f.searchTries = f.searchTries or 0
-      if f.searchTries < 3 then
-        f.searchTries = f.searchTries + 1
-        local asked = f.query
-        C_Timer.After(1.5, function()
-          local g = GoldFinderGuide
-          if g and g:IsShown() and g.query == asked then pcall(RefreshGuide) end
-        end)
-      end
-    end
-    local q = f.query:gsub("^%s+", ""):gsub("%s+$", "")
-    if found then
-      items = { { kind = "tip", text = (#found > 0) and format(L["gsearch.found"], q, #found) or format(L["gsearch.none"], q) } }
-      for _, it in ipairs(found) do items[#items + 1] = it end
-    end
-  end
-  if not items then
-    f.title:SetText(L["gwin.none"])
-    for _, r in ipairs(guideRows) do r:Hide() end
-    f.content:SetHeight(1)
-    return
-  end
-  f.title:SetText(format("%s  %d / %d", guideProf, pd.rank or 0, pd.maxRank or 0))
-  f.gbar:SetWidth(math.max(1, (f.gbarW or (GUIDE_W + 34 - 24)) * math.min(1, (pd.rank or 0) / 300)))
-
-  local y, curTop, missing = 0, 0, false
-  for i, it in ipairs(items) do
-    local r = GuideRow(f.content, i)
-    r.item = it
-    local grey = it.done
-    local lines, sub = {}, nil
-    if it.kind == "tip" then
-      lines[1] = it.text
-    elseif it.kind == "section" then
-      lines[1] = format(L["gwin.compare"], it.open and "[-]" or "[+]",
-        it.open and L["gwin.fold"] or L["gwin.unfold"])
-    elseif it.band then
-      local head, sl, miss = Skin.GuideBand(it)
-      lines[1], sub = head, sl
-      if miss then missing = true end
-    elseif it.kind == "train" then
-      local d = it.d
-      local rq = TrainReq(guideProf, d.max)
-      local ready = (not it.done) and rq and (pd.rank or 0) >= rq.skill and UnitLevel("player") >= rq.lvl
-      lines[1] = (ready and L["gwin.canNow"] or "")
-        .. format(L["gwin.train"], d.name, d.npc and format(L["obj.with"], d.npc) or "", WhereText(d))
-        .. ((rq and rq.skill > 0) and format(L["gwin.requires"], rq.skill, rq.lvl) or "")
-    elseif it.kind == "gather" then
-      lines[1] = (grey and "" or "|cffffd100") .. it.st.upto .. (grey and "  " or "|r  ") .. StepText(it.e)
-    else
-      lines[1] = (grey and "" or "|cffffd100") .. it.st.upto .. (grey and "  " or "|r  ")
-        .. format(L["gwin.make"], it.st.qty, it.st.what)
-    end
-    if not grey and not it.current and it.unknown and not it.band then
-      lines[1] = lines[1] .. L["gwin.pending"]
-    end
-    if it.current and it.mats and #it.mats > 0 and not it.band then
-      local parts, ready = {}, true
-      for _, m in ipairs(it.mats) do
-        local nm = C_Item.GetItemInfo(m.id)
-        if not nm then
-          missing = true
-          if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(m.id) end
-          nm = "item:" .. m.id
-        end
-        if m.have < m.need then ready = false end
-        parts[#parts + 1] = format("%s%s %d/%d|r", m.have >= m.need and "|cff59eb8d" or "|cffffa640", nm, m.have, m.need)
-      end
-      lines[#lines + 1] = (ready and L["gwin.ready"] or "") .. table.concat(parts, "  ")
-    end
-    if it.current and it.unknown and not it.band then
-      lines[#lines + 1] = format(L["gwin.unknown"], LearnText({ learn = it.learn }))
-    end
-    if it.current and it.kind == "gather" then
-      local alt = AltZoneText(guideProf, pd.rank or 0, it.st.zone)
-      if alt then lines[#lines + 1] = "|cffffa640" .. alt .. "|r" end
-      for _, ne in ipairs(NextStepList()) do
-        if ne.prof == guideProf then
-          local lt = LeaveText(ne)
-          if lt then lines[#lines + 1] = "|cffb3b3b3" .. lt .. "|r" end
-          break
-        end
-      end
-    end
-    -- cabecera del tramo mas fuerte (13-14) que las lineas secundarias (11, apagadas)
-    r.text:SetFont(STANDARD_TEXT_FONT, it.current and 14 or (grey and 11 or (it.band and 13 or 12)), "")
-    r.text:SetText(table.concat(lines, "\n"))
-    if grey then r.text:SetTextColor(0.42, 0.44, 0.50)
-    elseif it.kind == "train" then r.text:SetTextColor(1, 0.65, 0.25)
-    else r.text:SetTextColor(0.92, 0.92, 0.92) end
-    local h = (r.text:GetStringHeight() or 16) + (it.current and 14 or 8)
-    if sub and #sub > 0 then
-      r.sub:SetFont(STANDARD_TEXT_FONT, 11, "")
-      r.sub:SetTextColor(0.72, 0.72, 0.76)
-      r.sub:SetText(table.concat(sub, "\n"))
-      r.sub:Show()
-      h = h + (r.sub:GetStringHeight() or 12) + 3
-    else
-      r.sub:SetText("")
-      r.sub:Hide()
-    end
-    r:SetHeight(h)
-    r:ClearAllPoints()
-    r:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, -y)
-    if it.kind == "tip" or it.kind == "section" then r.check:Hide(); r.dot:Hide()
-    elseif it.done then r.check:Show(); r.dot:Hide()
-    else r.check:Hide(); r.dot:Show() end
-    if it.current then
-      r.bg:Show()
-      r.curBar:Show()
-      curTop = y
-      if it.st then
-        local span = it.st.upto - (it.from or 0)
-        local frac = span > 0 and math.min(1, math.max(0, ((pd.rank or 0) - (it.from or 0)) / span)) or 0
-        r.barBg:Show(); r.bar:Show()
-        r.bar:SetWidth(math.max(1, (GUIDE_W - 14 - 34) * frac))
-      else
-        r.barBg:Hide(); r.bar:Hide()
-      end
-    else
-      r.bg:Hide(); r.curBar:Hide(); r.barBg:Hide(); r.bar:Hide()
-    end
-    r:Show()
-    y = y + h + 8
-  end
-  for i = #items + 1, #guideRows do guideRows[i]:Hide() end
-  f.content:SetHeight(y + 8)
-  -- se ajusta a los pasos, sin pasar del alto de la pantalla (la lista se desplaza)
-  local maxH = math.max(300, math.min(640, ((UIParent and UIParent:GetHeight()) or 768) - 120))
-  f:SetHeight(math.min(maxH, math.max(200, y + (f.padH or 78))))
-  f.curTop = curTop
-  if f.needScroll then
-    f.needScroll = false
-    C_Timer.After(0.05, function()
-      local maxS = math.max(0, f.content:GetHeight() - f.sf:GetHeight())
-      f.sf:SetVerticalScroll(math.min(maxS, math.max(0, (f.curTop or 0) - 30)))
-    end)
-  end
-  if missing and not f.retry then
-    f.retry = true
-    C_Timer.After(1.5, function() f.retry = false; pcall(RefreshGuide) end)
-  end
-end
-
-function OpenGuide(name)
-  local f = GoldFinderGuide
-  if not f then
-    -- marco nativo (retrato con libro, titulo, X e Inset) y pestanas abajo; sin la plantilla, el marco plano
-    f = NewFrame("Frame", "GoldFinderGuide", UIParent, "ButtonFrameTemplate")
-    f = f or CreateFrame("Frame", "GoldFinderGuide", UIParent)
-    f.native = f.Inset ~= nil
-    f:SetSize(GUIDE_W + 34, 520)
-    f:SetFrameStrata("MEDIUM")
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", function(self)
-      self:StopMovingOrSizing()
-      local point, _, relPoint, x, y = self:GetPoint()
-      GoldFinderForeverDB.guidePos = { point, relPoint, x, y }
-    end)
-    -- top: donde va el texto de la profesion; gx: margen izquierdo (a la derecha del retrato si es nativo)
-    local top, gx = -8, 12
-    if f.native then
-      top, gx = -30, 66
-      if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar, f) end
-      local icon = "Interface\\Icons\\INV_Misc_Book_09"
-      if f.SetPortraitToAsset then
-        pcall(f.SetPortraitToAsset, f, icon)
-      else
-        local p = (f.PortraitContainer and f.PortraitContainer.portrait) or f.portrait or _G["GoldFinderGuidePortrait"]
-        if p and p.SetTexture then
-          if SetPortraitToTexture then pcall(SetPortraitToTexture, p, icon) else p:SetTexture(icon) end
-        end
-      end
-      if f.SetTitle then
-        pcall(f.SetTitle, f, "GoldFinder Forever")
-      else
-        local t = (f.TitleContainer and f.TitleContainer.TitleText) or f.TitleText or _G["GoldFinderGuideTitleText"]
-        if t then t:SetText("GoldFinder Forever") end
-      end
-    else
-      local bg = Flat(f, "BACKGROUND", PAL.bg)
-      bg:SetAllPoints()
-      local bar = Flat(f, "ARTWORK", { 1, 0.82, 0.25, 1 })
-      bar:SetPoint("TOPLEFT"); bar:SetPoint("BOTTOMLEFT"); bar:SetWidth(3)
-    end
-    f.title = Text(f, 13, PAL.gold)
-    f.title:SetPoint("TOPLEFT", gx, top)
-    -- search by material: leaves only the steps whose recipe uses it
-    local sb = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    sb:SetSize(150, 20)
-    sb:SetPoint("TOPRIGHT", f, "TOPRIGHT", -18, top - 2)
-    sb:SetAutoFocus(false)
-    sb:SetMaxLetters(40)
-    sb.hint = Text(sb, 11, PAL.dim)
-    sb.hint:SetPoint("LEFT", 4, 0)
-    sb.hint:SetText(L["gsearch.hint"])
-    sb:SetScript("OnTextChanged", function(self, user)
-      local txt = self:GetText() or ""
-      if txt == "" then self.hint:Show() else self.hint:Hide() end
-      if user then f.query = txt; f.searchTries = 0; RefreshGuide() end
-    end)
-    sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    sb:SetScript("OnEscapePressed", function(self)
-      self:SetText(""); self:ClearFocus(); f.query = ""; RefreshGuide()
-    end)
-    f.search = sb
-    local gy = f.native and -50 or -53
-    f.gbg = Flat(f, "BACKGROUND", { 1, 1, 1, 0.10 })
-    f.gbg:SetHeight(4)
-    f.gbg:SetPoint("TOPLEFT", f, "TOPLEFT", gx, gy)
-    f.gbg:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, gy)
-    f.gbar = Skin.Bar(Flat(f, "ARTWORK", { 1, 0.82, 0.25, 1 }))
-    f.gbar:SetHeight(4)
-    f.gbar:SetPoint("TOPLEFT", f, "TOPLEFT", gx, gy)
-    f.gbarW = GUIDE_W + 34 - gx - 12
-    if not (f.native and (f.CloseButton or _G["GoldFinderGuideCloseButton"])) then
-      local close = Skin.Close(f, function() f:Hide() end)
-      close:SetPoint("TOPRIGHT", f.native and 2 or -2, f.native and 2 or -2)
-      close:SetFrameLevel(f:GetFrameLevel() + 50)
-    end
-    f.tabs = {}
-    local sf = CreateFrame("ScrollFrame", "GoldFinderGuideScroll", f, "UIPanelScrollFrameTemplate")
-    if f.native then
-      -- la lista va dentro del Inset (el recuadro hundido de las ventanas del juego)
-      sf:SetPoint("TOPLEFT", f.Inset, "TOPLEFT", 6, -6)
-      sf:SetPoint("BOTTOMRIGHT", f.Inset, "BOTTOMRIGHT", -26, 6)
-      f.padH = 84
-    else
-      sf:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -58)
-      sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -28, 10)
-    end
-    f.content = CreateFrame("Frame", nil, sf)
-    f.content:SetSize(GUIDE_W - 14, 100)
-    sf:SetScrollChild(f.content)
-    f.sf = sf
-    local pos = GoldFinderForeverDB.guidePos
-    if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else f:SetPoint("RIGHT", UIParent, "RIGHT", -60, 0) end
-    tinsert(UISpecialFrames, "GoldFinderGuide")   -- Esc la cierra
-  end
-  if name and name ~= "" then
-    local q = name:lower()
-    for prof in pairs(Char().prof) do
-      if prof:lower():find(q, 1, true) and GuideKey(prof) then guideProf = prof; break end
-    end
-  end
-  if f:IsShown() and (not name or name == "") then f:Hide(); return end
-  f.needScroll = true
-  f:Show()
-  RefreshGuide()
-end
-
+-- Full guide window (features/guide/window.lua)
+local GuideWindow = GF.InitGuideWindow({
+  BuildGuide = BuildGuide, RouteSummary = RouteSummary, FarmCombos = FarmCombos,
+  Char = function(...) return Char(...) end,
+  ProfOn = function(...) return ProfOn(...) end,
+  GuideKey = function(...) return GuideKey(...) end,
+  ZoneTag = function(...) return ZoneTag(...) end,
+  SearchMaterials = function(...) return SearchMaterials(...) end,
+  Destination = function(...) return Destination(...) end,
+  SetDestination = function(...) return SetDestination(...) end,
+  OpenProfession = function(...) return OpenProfession(...) end,
+  SourceText = function(...) return SourceText(...) end,
+  LearnText = function(...) return LearnText(...) end,
+  TrainReq = function(...) return TrainReq(...) end,
+  WhereText = function(...) return WhereText(...) end,
+  StepText = function(...) return StepText(...) end,
+  AltZoneText = function(...) return AltZoneText(...) end,
+  NextStepList = function(...) return NextStepList(...) end,
+  LeaveText = function(...) return LeaveText(...) end,
+  TooltipName = function(...) return TooltipName(...) end,
+})
+OpenGuide, RefreshGuide = GuideWindow.Open, GuideWindow.Refresh
 ---------------------------------------------------------------------------
 -- EN PANTALLA COMO SKILLUP FOREVER: el siguiente paso como bloque del seguimiento de objetivos y, en la lista de
 -- recetas de la ventana de profesiones, la probabilidad de subir y el coste o ganancia por punto de cada receta.
@@ -2668,502 +2121,36 @@ GF.InitObjectives({
   UpdateTracker = function(...) return UpdateTracker(...) end,
 })
 
-function UpdateTracker(retry, tick)
-  if RefreshGuide then xpcall(RefreshGuide, geterrorhandler()) end
-  local entries = Cfg("nextSteps") and NextStepList() or {}
-  -- lo que puedes hacer en la zona donde estas va arriba: farmeo de esa zona o materiales
-  -- que ya conseguiste aqui (el addon los aprende solo al abrir botines)
-  local zoneNow = GetRealZoneText()
-  local SS = GoldFinderForeverDB.sources
-  for _, e in ipairs(entries) do
-    e.score = 0
-    if e.gather and e.zone == zoneNow then
-      e.score = 2
-    else
-      for _, m in ipairs(e.mats or {}) do
-        if m.have < m.need and SS and SS[m.id] and SS[m.id][zoneNow] then e.score = 1; break end
-      end
-    end
-  end
-  table.sort(entries, function(a, b)
-    if a.score ~= b.score then return a.score > b.score end
-    return a.prof < b.prof
-  end)
-  -- firma barata de lo calculado: en el aviso periodico (tick, cada 4 s) sin cambios no se repinta nada oculto
-  local function sv(x) return type(x) == "table" and "t" or tostring(x) end
-  local sig = { sv(Cfg("trackerMode")), sv(GoldFinderForeverDB.trackerCollapsed), sv(zoneNow) }
-  for _, e in ipairs(entries) do
-    sig[#sig + 1] = table.concat({ sv(e.prof), sv(e.rank), sv(e.from), sv(e.upto), sv(e.what or e.recipe or e.zone),
-      sv(e.qty), sv(e.score), sv(e.unknown), e.train and "1" or "0", e.game and "1" or "0" }, "|")
-    for _, m in ipairs(e.mats or {}) do sig[#sig + 1] = sv(m.id) .. ":" .. sv(m.have) .. "/" .. sv(m.need) end
-  end
-  sig = table.concat(sig, ";")
-  local same = tick and Skin.trackerSig == sig and not (Skin.Objectives and Skin.Objectives.pending())
-  Skin.trackerSig = sig
-  -- bloque del seguimiento de objetivos (trackerMode "objetivos") y notas de la lista de recetas
-  local OB, onObjectives, obWaiting = Skin.Objectives, false, false
-  if same then
-    onObjectives = OB and OB.active() or false
-  else
-    if OB then
-      onObjectives = xpcall(function() obWaiting = OB.refresh(entries) end, geterrorhandler()) and OB.active()
-    end
-    if Skin.RecipeNotes then xpcall(Skin.RecipeNotes.refresh, geterrorhandler()) end
-  end
-  local f = GoldFinderTracker
-  if #entries == 0 then
-    if f then f:Hide() end
-    return
-  end
-  -- la ventana flotante no se ve (el paso va al seguimiento de objetivos): sin cambios no se rehace
-  if same and onObjectives then
-    if f then f:Hide() end
-    return
-  end
-  if not f then
-    -- panel ligero como el seguimiento de misiones: borde de tooltip y fondo translucido
-    f = Skin.Panel("GoldFinderTracker", UIParent, "tooltip")
-    f:SetSize(TRACK_W + 24, 60)
-    f:SetFrameStrata("MEDIUM")
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:EnableMouse(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", function(self)
-      self:StopMovingOrSizing()
-      local point, _, relPoint, x, y = self:GetPoint()
-      GoldFinderForeverDB.trackerPos = { point, relPoint, x, y }
-    end)
-    f.title = Text(f, 12, PAL.gold); f.title:SetPoint("TOPLEFT", 12, -9)
-    f.title:SetText(L["ft.title"])
-    local close = Skin.Close(f, function()
-      GoldFinderForeverDB.nextSteps = false
-      UpdateTracker()
-      for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-    end, 22)
-    close:SetPoint("TOPRIGHT", -1, -1)
-    local fold = Skin.Icon(f, 14, GoldFinderForeverDB.trackerCollapsed and Skin.PLUS or Skin.MINUS,
-      GoldFinderForeverDB.trackerCollapsed and "+" or "-", L["ft.fold"], function(self)
-      GoldFinderForeverDB.trackerCollapsed = (not GoldFinderForeverDB.trackerCollapsed) or nil
-      Skin.Fold(self, GoldFinderForeverDB.trackerCollapsed)
-      UpdateTracker()
-    end)
-    fold:SetPoint("RIGHT", close, "LEFT", -2, 0)
-    local gbtn = Skin.Icon(f, 16, Skin.BOOK, "G", L["ft.guide"], function() OpenGuide() end)
-    gbtn:SetPoint("RIGHT", fold, "LEFT", -4, 0)
-    local pos = GoldFinderForeverDB.trackerPos
-    if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4])
-    else f:SetPoint("LEFT", UIParent, "LEFT", 20, 120) end
-  end
+-- Floating next-step window (features/tracker/steps.lua)
+UpdateTracker = GF.InitTrackerSteps({
+  skillSess = skillSess,
+  NextStepList = function(...) return NextStepList(...) end,
+  StepText = function(...) return StepText(...) end,
+  TrainText = function(...) return TrainText(...) end,
+  LeaveText = function(...) return LeaveText(...) end,
+  AltZoneText = function(...) return AltZoneText(...) end,
+  LearnText = function(...) return LearnText(...) end,
+  SourceText = function(...) return SourceText(...) end,
+  Destination = function(...) return Destination(...) end,
+  SetDestination = function(...) return SetDestination(...) end,
+  SearchMaterials = function(...) return SearchMaterials(...) end,
+  OpenProfession = function(...) return OpenProfession(...) end,
+  RefreshGuide = function(...) return RefreshGuide(...) end,
+  OpenGuide = function(...) return OpenGuide(...) end,
+}).Update
 
-  local missing = obWaiting and true or false
-  local y = -30
-  for i, e in ipairs(entries) do
-    local r = TrackerRow(f, i)
-    r.entry = e
-    local mats = {}
-    for j, m in ipairs(e.mats) do
-      if j <= 3 then
-        local nm = C_Item.GetItemInfo(m.id)
-        if not nm then
-          missing = true
-          if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(m.id) end
-          nm = "item:" .. m.id
-        end
-        local col = m.have >= m.need and "|cff59eb8d" or "|cffffa640"
-        mats[#mats + 1] = format("%s%s %d/%d|r", col, nm, m.have, m.need)
-      end
-    end
-    local now = GetTime()
-    if #e.mats > 0 then
-      local ready = true
-      for _, m in ipairs(e.mats) do
-        if m.have < m.need then ready = false; break end
-      end
-      local key = e.prof .. "|" .. (e.upto or 0) .. "|" .. (e.what or e.recipe or "")
-      if ready and readyState[key] == false and Cfg("readyAlert") and not e.unknown then
-        Print(format(L["ft.readyAlert"], e.prof, StepText(e)))
-        pcall(PlaySound, SOUNDKIT and SOUNDKIT.IG_QUEST_LIST_COMPLETE or 878)
-        r:Flash()
-      end
-      readyState[key] = ready
-    end
-    local ss = skillSess[e.prof]
-    local prevStep = lastStep[e.prof]
-    -- La ruta se recalcula (precios, bolsas): el objetivo del paso puede subir sin haberlo cumplido. Solo cuenta
-    -- como completado si tu habilidad llego al objetivo anterior.
-    if ss and prevStep and e.upto and e.upto > prevStep and e.rank and e.rank >= prevStep then ss.done = now end
-    lastStep[e.prof] = e.upto or prevStep
-    local collapsed = GoldFinderForeverDB.trackerCollapsed
-    local txt
-    if collapsed then
-      txt = format("|cffffd100%s|r  %d%s", e.prof, e.rank, e.upto and (" > " .. e.upto) or "")
-    elseif e.game then
-      txt = format("|cffffd100%s %d|r  %s", e.prof, e.rank, StepText(e))
-    else
-      txt = format("|cffffd100%s|r  %d > %d: %s", e.prof, e.rank, e.upto, StepText(e))
-    end
-    if not collapsed then
-      if e.train then txt = txt .. "\n|cffffa640" .. TrainText(e) .. "|r" end
-      local leaveTxt = LeaveText(e)
-      if leaveTxt then txt = txt .. "\n|cffb3b3b3" .. leaveTxt .. "|r" end
-      if e.gather then
-        local alt = AltZoneText(e.prof, e.rank, e.zone)
-        if alt then txt = txt .. "\n|cffffa640" .. alt .. "|r" end
-      end
-      if e.unknown then
-        txt = txt .. "\n" .. format(L["gwin.unknown"], LearnText(e))
-        if e.learn and e.learn.item and not C_Item.GetItemInfo(e.learn.item) then missing = true end
-      end
-      if #mats > 0 then
-        local ready = true
-        for _, m in ipairs(e.mats) do
-          if m.have < m.need then ready = false; break end
-        end
-        txt = txt .. "\n" .. (ready and L["gwin.ready"] or "") .. table.concat(mats, "  ")
-      end
-      local here = {}
-      for _, m in ipairs(e.mats) do
-        local z = m.have < m.need and SS and SS[m.id] and SS[m.id][zoneNow]
-        if z then
-          local nm = C_Item.GetItemInfo(m.id) or ("item:" .. m.id)
-          here[#here + 1] = nm .. (z.mob and (" (" .. z.mob .. ")") or "")
-        end
-      end
-      if #here > 0 then txt = txt .. "\n" .. format(L["ft.here"], table.concat(here, ", ")) end
-      local sl = SessionLine(e)
-      if sl ~= "" then txt = txt .. "\n" .. sl end
-    end
-    if ss and ss.done and now - ss.done < 10 then
-      txt = format(L["ft.bandDone"], txt)
-      if ss.doneTimer ~= ss.done then
-        ss.doneTimer = ss.done
-        C_Timer.After(10.5, function() xpcall(UpdateTracker, geterrorhandler()) end)
-      end
-    end
-    if e.score and e.score > 0 then txt = "|cff6bb5ff>|r " .. txt end
-    r.text:SetText(txt)
-    if ss and ss.flash and now - ss.flash < 1.5 and ss.flashShown ~= ss.flash then
-      ss.flashShown = ss.flash
-      r:Flash()
-    end
-    local h = (r.text:GetStringHeight() or 28) + 8
-    r:SetHeight(h)
-    local frac = 0
-    if e.upto then
-      local span = e.upto - (e.from or 0)
-      frac = span > 0 and math.min(1, math.max(0, (e.rank - (e.from or 0)) / span)) or 0
-    end
-    r.bar:SetWidth(math.max(1, TRACK_W * frac))
-    r:ClearAllPoints()
-    r:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
-    r:Show()
-    y = y - h - 8
-  end
-  for i = #entries + 1, #trackerRows do trackerRows[i]:Hide() end
-  f:SetHeight(-y + 4)
-  -- con el bloque en el seguimiento de objetivos la ventana flotante no se muestra (sus avisos siguen igual)
-  if onObjectives then f:Hide() else f:Show() end
-  if missing and not retry then
-    C_Timer.After(1.5, function() UpdateTracker(true) end)
-  end
-end
+-- Native Options > AddOns page: the module is built near the end (it needs Vendor); see Options = GF.InitOptions.
+local Options
 
--- Abre GoldFinder en Opciones > AddOns (se define mas abajo, junto al registro). Devuelve false si no se pudo
--- (cliente sin la API Settings o en combate): entonces la pestana Ajustes muestra la pagina de abajo.
-local OpenOptions
-
-local settingsScrollCount = 0
-local function MakeSettings(parent)
-  local outer = CreateFrame("Frame", nil, parent)
-  outer:SetAllPoints(parent)
-  settingsScrollCount = settingsScrollCount + 1
-  local sf = CreateFrame("ScrollFrame", "GoldFinderSettingsScroll" .. settingsScrollCount, outer, "UIPanelScrollFrameTemplate")
-  sf:SetPoint("TOPLEFT", outer, "TOPLEFT", 0, 0)
-  sf:SetPoint("BOTTOMRIGHT", outer, "BOTTOMRIGHT", -26, 0)
-  local v = CreateFrame("Frame", nil, sf)
-  v:SetSize(700, 1335)
-  sf:SetScrollChild(v)
-  sf:SetScript("OnSizeChanged", function(_, w) if w and w > 0 then v:SetWidth(w) end end)
-  local title = Text(v, 13, PAL.gold); title:SetPoint("TOPLEFT", v, "TOPLEFT", 0, 0); title:SetText(L["set.title"])
-  local y = -32
-  local checks = {
-    { "tip", L["set.tip"] },
-    { "track", L["set.track"] },
-    { "nextSteps", L["set.nextSteps"] },
-    { "crossChars", L["set.crossChars"] },
-    { "questItems", L["set.questItems"] },
-    { "gamePlan", L["set.gamePlan"] },
-    { "trackerGather", L["set.trackerGather"] },
-    { "shopping", L["set.shopping"] },
-    { "readyAlert", L["set.readyAlert"] },
-    { "mailPanel", L["set.mailPanel"] },
-    { "bankPanel", L["set.bankPanel"] },
-    { "vendorBox", L["set.vendorBox"] },
-    { "sellPanel", L["set.sellPanel"] },
-    { "useSkillUp", L["set.useSkillUp"] },
-    { "craftTab", L["set.craftTab"] },
-    { "routeTab", L["set.routeTab"] },
-    { "profTabs", L["set.profTabs"] },
-    { "recipeNotes", L["set.recipeNotes"] },
-    { "auctionMaterials", L["set.auctionMaterials"] },
-    { "trainerMarks", L["set.trainerMarks"] },
-    { "penguin", L["set.penguin"] },
-    -- eleccion de dos valores como casilla: marcada = seguimiento de objetivos, sin marcar = ventana flotante
-    { "trackerMode", L["set.trackerMode"],
-      get = function() return Cfg("trackerMode") ~= "flotante" end,
-      set = function(on) GoldFinderForeverDB.trackerMode = on and "objetivos" or "flotante" end },
-  }
-  v.cbs = {}
-  for _, c in ipairs(checks) do
-    local cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-    cb:SetSize(26, 26)
-    cb:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-    cb.get = c.get
-    if c.get then cb:SetChecked(c.get() and true or false) else cb:SetChecked(Cfg(c[1]) and true or false) end
-    cb:SetScript("OnClick", function(self)
-      if c.set then c.set(self:GetChecked() and true or false)
-      else GoldFinderForeverDB[c[1]] = self:GetChecked() and true or false end
-      if c[1] == "nextSteps" or c[1] == "trackerMode" then UpdateTracker() end
-      if c[1] == "recipeNotes" and Skin.RecipeNotes then pcall(Skin.RecipeNotes.refresh) end
-      if c[1] == "shopping" or c[1] == "craftTab" or c[1] == "routeTab" or c[1] == "profTabs" then
-        if Skin.ProfTabs then pcall(Skin.ProfTabs.later) end
-        for _, u in ipairs(uiInstances) do
-          pcall(u.layoutNav)
-          if (not Cfg("shopping") and u.current == "compras") or (not Cfg("craftTab") and u.current == "fabricar")
-              or (not Cfg("routeTab") and u.current == "ruta") then
-            pcall(u.open, "resumen")
-          end
-        end
-      end
-    end)
-    local l = Text(v, 13); l:SetPoint("LEFT", cb, "RIGHT", 6, 0); l:SetText(c[2])
-    v.cbs[c[1]] = cb
-    y = y - 32
-  end
-  y = y - 8
-  local eb = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-  eb:SetSize(70, 22)
-  eb:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-  eb:SetAutoFocus(false)
-  local function show() eb:SetText(tostring((Cfg("minGain") or 0) / 10000)) end
-  local function save()
-    local val = tonumber(eb:GetText())
-    if val and val >= 0 then GoldFinderForeverDB.minGain = val * 10000 end
-    show()
-  end
-  eb:SetScript("OnEnterPressed", function(self) save(); self:ClearFocus() end)
-  eb:SetScript("OnEditFocusLost", save)
-  local l = Text(v, 13); l:SetPoint("LEFT", eb, "RIGHT", 12, 0)
-  l:SetText(L["set.minGain"])
-  y = y - 34
-  local eb2 = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-  eb2:SetSize(70, 22)
-  eb2:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-  eb2:SetAutoFocus(false)
-  local function show2() eb2:SetText(tostring(Cfg("reserve") or 20)) end
-  local function save2()
-    local val = tonumber(eb2:GetText())
-    if val and val >= 0 then GoldFinderForeverDB.reserve = floor(val) end
-    show2()
-  end
-  eb2:SetScript("OnEnterPressed", function(self) save2(); self:ClearFocus() end)
-  eb2:SetScript("OnEditFocusLost", save2)
-  local l2 = Text(v, 13); l2:SetPoint("LEFT", eb2, "RIGHT", 12, 0)
-  l2:SetText(L["set.reserve"])
-  y = y - 34
-  -- boton Subastar (mismas claves que en Opciones > AddOns)
-  for _, o in ipairs({
-    { "postMinPct", L["set.postMin"], 0, 100 },
-    { "postMaxPct", L["set.postMax"], 100, 500 },
-    { "postUndercut", L["set.postUndercut"], 0, 500 },
-    { "postCapDays", L["set.postCap"], 1, 14 },
-    { "postRefreshMin", L["set.postRefresh"], 0, 120 },
-    { "postDuration", L["set.postDuration"], 12, 24 },
-  }) do
-    local box = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-    box:SetSize(70, 22)
-    box:SetPoint("TOPLEFT", v, "TOPLEFT", 8, y)
-    box:SetAutoFocus(false)
-    local function showO() box:SetText(tostring(Cfg(o[1]))) end
-    local function saveO()
-      local val = tonumber(box:GetText())
-      if val then
-        val = math.min(math.max(floor(val + 0.5), o[3]), o[4])
-        if o[1] == "postDuration" then val = val <= 12 and 12 or 24 end
-        GoldFinderForeverDB[o[1]] = val
-      end
-      showO()
-    end
-    box:SetScript("OnEnterPressed", function(self) saveO(); self:ClearFocus() end)
-    box:SetScript("OnEditFocusLost", saveO)
-    showO()
-    v.postShows = v.postShows or {}
-    v.postShows[#v.postShows + 1] = showO
-    local lo = Text(v, 13); lo:SetPoint("LEFT", box, "RIGHT", 12, 0); lo:SetText(o[2])
-    y = y - 34
-  end
-  local bh = Text(v, 13, PAL.gold)
-  bh:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-  bh:SetText(L["set.banker"])
-  local bankTop = y - 24
-  v.bankChecks = {}
-
-  -- Se elige entre los personajes con los que ya has entrado (el addon los identifica al iniciar sesion).
-  local function layoutBankers()
-    local names = {}
-    for key in pairs(GoldFinderForeverDB.chars or {}) do
-      names[#names + 1] = ResolveFullName(key:match("^([^-]+)") or key)
-    end
-    table.sort(names)
-    table.insert(names, 1, "")   -- "" = ninguno
-    local cur = BankerName()
-    for i, name in ipairs(names) do
-      if i <= 9 then
-        local cb = v.bankChecks[i]
-        if not cb then
-          cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-          cb:SetSize(24, 24)
-          cb.label = Text(v, 12)
-          cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-          cb:SetScript("OnClick", function(self)
-            GoldFinderForeverDB.banker = ResolveFullName(self.charName or "")
-            for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-          end)
-          v.bankChecks[i] = cb
-        end
-        local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-        cb:ClearAllPoints()
-        cb:SetPoint("TOPLEFT", v, "TOPLEFT", col * 220, bankTop - row * 26)
-        cb.charName = name
-        cb.label:SetText(name == "" and L["set.none"] or name)
-        cb:SetChecked((cur == nil and name == "")
-          or (cur ~= nil and (name:lower() == cur:lower()
-            or (not cur:find(" ", 1, true) and FirstName(name):lower() == cur:lower()))))
-        cb:Show()
-        cb.label:Show()
-      end
-    end
-    for i = #names + 1, #v.bankChecks do
-      v.bankChecks[i]:Hide()
-      v.bankChecks[i].label:Hide()
-    end
-  end
-  y = bankTop - 3 * 26 - 12
-  local ph = Text(v, 13, PAL.gold)
-  ph:SetPoint("TOPLEFT", v, "TOPLEFT", 0, y)
-  ph:SetText(L["set.profs"])
-  local profTop = y - 24
-  v.profChecks = {}
-  v.info = Text(v, 12, PAL.dim)
-  v.info:SetWordWrap(true)
-  v.info:SetJustifyV("TOP")
-  v.info:SetSpacing(4)
-
-  local function layoutProfs()
-    local names = {}
-    for prof in pairs(Char().prof) do names[#names + 1] = prof end
-    table.sort(names)
-    for i, name in ipairs(names) do
-      local cb = v.profChecks[i]
-      if not cb then
-        cb = CreateFrame("CheckButton", nil, v, "UICheckButtonTemplate")
-        cb:SetSize(24, 24)
-        cb.label = Text(v, 12)
-        cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
-        cb:SetScript("OnClick", function(self)
-          Char().off[self.profName] = (not self:GetChecked()) or nil
-          UpdateTracker()
-          for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-        end)
-        v.profChecks[i] = cb
-      end
-      local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-      cb:ClearAllPoints()
-      cb:SetPoint("TOPLEFT", v, "TOPLEFT", col * 330, profTop - row * 26)
-      cb.profName = name
-      local d = Char().prof[name]
-      cb.label:SetText(name .. (d.rank and format(L["set.skill"], d.rank) or ""))
-      cb:SetChecked(not Char().off[name])
-      cb:Show()
-      cb.label:Show()
-    end
-    for i = #names + 1, #v.profChecks do
-      v.profChecks[i]:Hide()
-      v.profChecks[i].label:Hide()
-    end
-    local rows = math.ceil(#names / 2)
-    v.info:ClearAllPoints()
-    v.info:SetPoint("TOPLEFT", v, "TOPLEFT", 0, profTop - rows * 26 - 10)
-    v.info:SetPoint("TOPRIGHT", v, "TOPRIGHT", 0, profTop - rows * 26 - 10)
-  end
-
-  v.refresh = function()
-    for k, cb in pairs(v.cbs) do
-      if cb.get then cb:SetChecked(cb.get() and true or false) else cb:SetChecked(Cfg(k) and true or false) end
-    end
-    show()
-    show2()
-    for _, fn in ipairs(v.postShows or {}) do fn() end
-    layoutBankers()
-    layoutProfs()
-    v.info:SetText(L["set.info"])
-  end
-  outer.refresh = v.refresh
-  return outer
-end
-
--- Lista de objetos que conviene subastar, en el formato de importacion de grupos de TSM ("i:ID,i:ID").
--- GoldFinder decide QUE vender; TSM publica y envia por correo.
-local function ShowTSMExport()
-  local rows = BagRows()
-  local ids = {}
-  for _, r in ipairs(rows) do
-    if r.verdict == "AH" and not r.bound then ids[#ids + 1] = "i:" .. r.id end
-  end
-  if #ids == 0 then
-    Print(L["export.none"])
-    return
-  end
-  local f = GoldFinderExport
-  if not f then
-    -- dialogo clasico (como el panel de venta); sin BackdropTemplate, el fondo plano de antes
-    f = Skin.Panel("GoldFinderExport", UIParent, "dialog")
-    f:SetSize(540, 150)
-    f:SetPoint("CENTER", 0, 140)
-    f:SetFrameStrata("DIALOG")
-    f:SetClampedToScreen(true)
-    f:EnableMouse(true)
-    f:SetMovable(true)
-    f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving)
-    f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    f.title = Skin.Head(f, L["export.title"])
-    f.note = Text(f, 12, PAL.text)
-    f.note:SetPoint("TOPLEFT", 20, -40)
-    f.note:SetWidth(500)
-    f.note:SetWordWrap(true)
-    f.note:SetJustifyV("TOP")
-    f.note:SetText(L["export.note"])
-    f.edit = CreateFrame("EditBox", nil, f, "InputBoxTemplate")
-    f.edit:SetSize(496, 22)
-    f.edit:SetPoint("TOPLEFT", 24, -86)
-    f.edit:SetAutoFocus(false)
-    f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
-    f.count = Text(f, 12, PAL.dim)
-    f.count:SetPoint("BOTTOMLEFT", 20, 18)
-    local close = Skin.Close(f, function() f:Hide() end)
-    close:SetPoint("TOPRIGHT", -4, -4)
-    tinsert(UISpecialFrames, "GoldFinderExport")
-  end
-  f.edit:SetText(table.concat(ids, ","))
-  f.count:SetText(format(L["export.count"], #ids))
-  f:Show()
-  f.edit:SetFocus()
-  f.edit:HighlightText()
-end
-
+-- Ajustes tab (features/settings/page.lua)
+local MakeSettings = GF.InitSettingsPage({
+  uiInstances = uiInstances,
+  UpdateTracker = function(...) return UpdateTracker(...) end,
+  Char = function(...) return Char(...) end,
+  BankerName = BankerName,
+  ResolveFullName = function(...) return ResolveFullName(...) end,
+  FirstName = FirstName,
+})
 
 -- Precios a los que el vendedor te vende cada objeto (se anotan al abrir un vendedor): sirven para costear materiales.
 local function RecordVendorPrices()
@@ -3181,709 +2168,52 @@ local function RecordVendorPrices()
   end
 end
 
--- opts (opcional): embedded = sin pestanas propias (las pone la ventana que lo aloja); only = vistas permitidas;
--- onNav = se llama en lugar de recolocar las pestanas; back = accion para volver a la pagina del juego.
--- auction = pestana de la casa de subastas: solo lo que se usa alli (Bolsas con la subasta primero, Compras, Cuero)
--- y Ajustes como boton de la cabecera.
-local function CreateUI(parent, opts)
-  -- VISTAS DE LA CASA DE SUBASTAS
-  -- Compras sale en la subasta si su pestana esta activa o si faltan materiales para el paso actual
-  -- (es donde se compran); el resto de vistas (Resumen, Fabricar, Ruta, Sesion) viven en otras ventanas.
-  local function AHViewKeys(shoppingOn, missing)
-    local keys = { "bolsas" }
-    if shoppingOn or missing then keys[#keys + 1] = "compras" end
-    -- with the extra Materials window next to the auction house, Materials does not take a view here
-    if not Cfg("auctionMaterials") then keys[#keys + 1] = "cuero" end
-    return keys
-  end
-  -- filas de Bolsas con lo que se subasta aqui primero; luego subasta via banquero o ligado, vendedor, guardar.
-  -- Orden estable: dentro de cada grupo se mantiene el orden de BagRows. No modifica la lista recibida.
-  local function AHBagOrder(rows)
-    local rank = { AH = 1, VENDOR = 3, KEEP = 4, NONE = 5 }
-    local out, pos = {}, {}
-    for i, r in ipairs(rows) do out[i] = r; pos[r] = i end
-    local function rk(r)
-      if r.verdict == "AH" and (r.toBanker or r.bound) then return 2 end
-      return rank[r.verdict] or 6
-    end
-    table.sort(out, function(x, y)
-      local rx, ry = rk(x), rk(y)
-      if rx ~= ry then return rx < ry end
-      return pos[x] < pos[y]
-    end)
-    return out
-  end
-  -- FIN DE VISTAS DE LA CASA DE SUBASTAS
-
-  -- native: la ventana propia con marco de Blizzard (retrato, titulo e Inset del ButtonFrameTemplate).
-  -- Si no, el contenido va incrustado (pestana de la subasta, que ya tiene su marco) con su propio Inset.
-  local native = parent.gfNative
-  local embedded = opts and opts.embedded
-  local auction = opts and opts.auction
-  local ui = CreateFrame("Frame", "GoldFinderUI" .. (#uiInstances + 1), parent)
-  ui:SetAllPoints(parent)
-  ui.back = opts and opts.back
-  ui:SetFrameLevel(parent:GetFrameLevel() + 20)
-
-  local header = CreateFrame("Frame", nil, ui)
-  if native then
-    -- franja entre la barra del titulo y el Inset, a la derecha del retrato
-    header:SetPoint("TOPLEFT", ui, "TOPLEFT", 60, -24); header:SetPoint("TOPRIGHT", ui, "TOPRIGHT", -8, -24)
-    header:SetHeight(34)
-  elseif parent.gfPadRight then
-    -- ventana propia sin plantilla: titulo dibujado aqui
-    header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT"); header:SetHeight(42)
-    local title = Text(header, 18, PAL.gold); title:SetPoint("TOPLEFT", 6, -4); title:SetText("GoldFinder Forever")
-  else
-    -- dentro de la subasta el titulo ya lo pone el marco de la casa de subastas
-    header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT"); header:SetHeight(30)
-  end
-  ui.status = Text(header, 11, PAL.text)
-  if parent.gfPadRight then ui.status:SetPoint("TOPLEFT", 6, -26) else ui.status:SetPoint("LEFT", header, "LEFT", 8, 0) end
-  ui.status:SetPoint("RIGHT", header, "RIGHT", -240, 0)
-  local bScan = Btn(header, L["win.scan"], 90, 22, nil, function() StartFullScan() end)
-  bScan:SetPoint("RIGHT", header, "RIGHT", -(parent.gfPadRight or 4), 0)
-  -- progreso del escaneo: el boton muestra el porcentaje y una barra fina recorre la base de la cabecera
-  local scanBar = Flat(header, "OVERLAY", { 0.35, 0.9, 0.55, 0.9 })
-  scanBar:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, 0)
-  scanBar:SetHeight(3)
-  scanBar:Hide()
-  function ui.scanUpdate(st)
-    if st and st.on then
-      bScan.label:SetText(format(L["scan.progress"], GF.ScanPercent(st)))
-      bScan:Disable()
-      scanBar:SetWidth(math.max(1, (header:GetWidth() or 0) * (st.pct or 0)))
-      scanBar:Show()
-    else
-      bScan.label:SetText(L["win.scan"])
-      bScan:Enable()
-      scanBar:Hide()
-      if st and st.pct == 1 then pcall(ui.refresh) end   -- "Ultimo escaneo: hace 0 min"
-      if st and st.failed then Print(L["scan.failedProgress"]) end
-    end
-  end
-
-  local inset = native and parent.Inset
-  if not inset then
-    inset = NewFrame("Frame", nil, ui, "InsetFrameTemplate")
-    if not inset then
-      inset = CreateFrame("Frame", nil, ui)
-      local ib = Flat(inset, "BACKGROUND", { 0, 0, 0, 0.35 }); ib:SetAllPoints()
-    end
-    if native then
-      inset:SetPoint("TOPLEFT", ui, "TOPLEFT", 4, -60); inset:SetPoint("BOTTOMRIGHT", ui, "BOTTOMRIGHT", -6, 6)
-    else
-      -- abajo queda sitio para las pestanas, que cuelgan del Inset
-      inset:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2); inset:SetPoint("BOTTOMRIGHT", ui, "BOTTOMRIGHT", 0, embedded and 0 or 32)
-    end
-  end
-  local bReset = Btn(header, L["win.resetSession"], 110, 22, nil, function()
-    Char().session = nil
-    Sess()
-    MarkSessionBaseline()
-    ui.refresh()
-  end)
-  bReset:SetPoint("RIGHT", bScan, "LEFT", -8, 0)
-  bReset:Hide()
-  local bExport = Btn(header, L["win.exportTSM"], 110, 22, nil, function() ShowTSMExport() end)
-  bExport:SetPoint("RIGHT", bScan, "LEFT", -8, 0)
-  bExport:Hide()
-  if auction then
-    -- en la subasta no hay pestana Ajustes: un boton abre la pagina de Opciones > AddOns
-    local bOpts = Btn(header, L["win.settings"], 80, 22, nil, function()
-      local function nope() Print(L["win.typeOptions"]) end
-      if not (OpenOptions and OpenOptions(nope)) then nope() end
-    end)
-    bOpts:SetPoint("RIGHT", bScan, "LEFT", -8, 0)
-    ui.bOpts = bOpts
-    bExport:ClearAllPoints(); bExport:SetPoint("RIGHT", bOpts, "LEFT", -8, 0)
-    ui.status:SetPoint("RIGHT", header, "RIGHT", -330, 0)
-  end
-
-  -- Materials: the category selector lives in the header. As a list row with buttons it made every row reserve the
-  -- action column and squeezed the names of the materials.
-  function ui.catStep(step)
-    local cat = GF.CurrentMaterialCategory(Char())
-    Char().matCat = GF.NextMaterialCategory(cat.id, step)
-    ui.refresh()
-  end
-  local catAnchor = ui.bOpts or bScan
-  local catNext = Btn(header, ">", 22, 22, nil, function() ui.catStep(1) end)
-  catNext:SetPoint("RIGHT", catAnchor, "LEFT", -6, 0)
-  local catPrev = Btn(header, "<", 22, 22, nil, function() ui.catStep(-1) end)
-  catPrev:SetPoint("RIGHT", catNext, "LEFT", -2, 0)
-  local catLabel = Text(header, 11, PAL.gold, "RIGHT")
-  catLabel:SetPoint("RIGHT", catPrev, "LEFT", -6, 0)
-  catLabel:SetWidth(84)
-  catLabel:Hide(); catPrev:Hide(); catNext:Hide()
-  ui.catControls = { catLabel, catPrev, catNext }
-  ui.catLabel = catLabel
-
-  -- pestanas abajo, como en la ventana de personaje (PanelTabButtonTemplate). Sin la plantilla, botones.
-  local navDefs = {
-    { "resumen", L["tab.summary"] }, { "bolsas", L["tab.bags"] }, { "compras", L["tab.shopping"] },
-    { "fabricar", L["tab.craft"] }, { "ruta", L["tab.route"] }, { "cuero", L["tab.materials"] },
-    { "sesion", L["tab.session"] }, { "ajustes", L["tab.settings"] },
-  }
-  if embedded then navDefs = {} end
-  ui.nav = {}
-  ui.Tabs = {}
-  for i, def in ipairs(navDefs) do
-    local b = NewFrame("Button", ui:GetName() .. "Tab" .. i, ui, "PanelTabButtonTemplate")
-    if b then
-      b.gfTab = true
-      b:SetID(i)
-      b:SetText(def[2])
-      -- margen de 12 y ancho minimo de 70: sin margen el texto queda pegado al borde de la pestana
-      if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, b, 12, nil, 70) end
-      b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil)
-    else
-      b = Btn(ui, def[2], 90, 22)
-    end
-    b:SetScript("OnClick", function()
-      if PlaySound and SOUNDKIT and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
-      -- Ajustes abre la pagina de Opciones > AddOns; si no se puede, queda la pagina propia de la ventana
-      if def[1] == "ajustes" and OpenOptions and OpenOptions(function() ui.open("ajustes") end) then return end
-      ui.open(def[1])
-    end)
-    ui.nav[def[1]] = b
-    ui.Tabs[i] = b
-  end
-
-  -- subasta: vistas que tocan ahora (Compras tambien sin su pestana si faltan materiales del paso actual)
-  local function ahAllowed(key)
-    for _, k in ipairs(ui.ahKeys or {}) do if k == key then return true end end
-    return false
-  end
-  function ui.ahUpdate()
-    local shop = Cfg("shopping") and true or false
-    local missing = false
-    if not shop then
-      pcall(function()
-        for _, e in ipairs(NextStepList()) do
-          if e.unknown and e.learn and e.learn.item then
-            local bags, bank = Counts(e.learn.item)
-            if (bags or 0) + (bank or 0) < 1 then missing = true end
-          end
-          for _, m in ipairs(e.mats or {}) do
-            if (m.need or 0) > (m.have or 0) then missing = true end
-          end
-        end
-      end)
-    end
-    ui.ahKeys = AHViewKeys(shop, missing)
-  end
-  if auction then ui.ahUpdate() end
-  -- subasta: panel lateral derecho con la navegacion entre vistas y las opciones de publicacion; las pestanas de
-  -- abajo se ocultan porque la navegacion pasa al panel
-  if auction and GF.SidePanel then
-    local okSP, sp = pcall(GF.SidePanel.Attach, ui, header, inset, function(k) return Cfg(k) end)
-    if okSP then ui.side = sp else Print(format(L["side.fail"], tostring(sp))) end
-  end
-
-  function ui.layoutNav()
-    local prev
-    if auction then ui.ahUpdate() end
-    for _, def in ipairs(navDefs) do
-      local b = ui.nav[def[1]]
-      local hide
-      if auction then
-        hide = (not ahAllowed(def[1])) or ui.side ~= nil
-      else
-        hide = (def[1] == "compras" and not Cfg("shopping")) or (def[1] == "fabricar" and not Cfg("craftTab"))
-          or (def[1] == "ruta" and not Cfg("routeTab"))
-      end
-      if hide then
-        b:Hide()
-      else
-        b:ClearAllPoints()
-        if prev then
-          b:SetPoint("LEFT", prev, "RIGHT", b.gfTab and -8 or 4, 0)
-        elseif native then
-          b:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 11, 2)
-        else
-          b:SetPoint("TOPLEFT", inset, "BOTTOMLEFT", 6, 2)
-        end
-        b:Show()
-        prev = b
-      end
-    end
-  end
-  ui.layoutNav()
-  if embedded then ui.layoutNav = function() if opts.onNav then opts.onNav() end end end
-
-  local area = CreateFrame("Frame", nil, ui)
-  area:SetPoint("TOPLEFT", inset, "TOPLEFT", 8, -8)
-  area:SetPoint("BOTTOMRIGHT", inset, "BOTTOMRIGHT", -6, 6)
-  ui.summary = MakeSummary(area)
-  ui.list = MakeList(area)
-  local okS, settings = pcall(MakeSettings, area)
-  ui.settings = okS and settings or nil
-
-  -- FILTRO DE BOLSAS
-  -- Fila visible en Bolsas: todo menos los objetos sin precio (ligados, de mision...); los que piden escanear la
-  -- subasta, y el equipo del que solo se conoce el precio de la variante mas barata, se listan con su motivo. Solo filtra la lista: el vendedor y el correo siguen sin verlos (no son AH/VENDOR).
-  local function BagListed(r)
-    return r.verdict ~= "NONE" or r.code == "scan" or r.code == "variant"
-  end
-  -- FIN DE FILTRO DE BOLSAS
-  local verdictText = {
-    AH = GREEN .. L["verdict.AH"] .. "|r", VENDOR = ORANGE .. L["verdict.VENDOR"] .. "|r",
-    KEEP = BLUE .. L["verdict.KEEP"] .. "|r", NONE = DIM .. L["win.noData"] .. "|r",
-  }
-
-  ui.loaders = {
-    resumen = function()
-      local s = ui.summary
-      local _, sum = BagRows()
-      s.c1.value:SetText(Money(sum.sell))
-      s.c1.sub:SetText(format(L["win.sumAH"], sum.nAH, sum.nVendor))
-      s.c2.value:SetText(format(L["win.sumKeepValue"], sum.nKeep))
-      s.c2.sub:SetText(L["win.sumKeepSub"])
-      local sess = Sess()
-      if sess.count > 0 and sess.secs >= 60 then
-        s.c3.value:SetText(Money(sess.total / (sess.secs / 3600)) .. "/h")
-        s.c3.sub:SetText(format(L["win.sumRate"], sess.count, floor(sess.secs / 60)))
-      elseif sess.count > 0 then
-        s.c3.value:SetText(Money(sess.total))
-        s.c3.sub:SetText(format(L["win.sumRateShort"], sess.count))
-      else
-        s.c3.value:SetText("-")
-        s.c3.sub:SetText(L["win.sumStart"])
-      end
-      local tips = {}
-      local known = {}
-      for prof, d in pairs(Char().prof) do if d.learned then known[#known + 1] = prof:lower() end end
-      local all = table.concat(known, " ")
-      if not all:find("leather") then tips[#tips + 1] = L["win.tipLeather"] end
-      if not all:find("cook") then tips[#tips + 1] = L["win.tipCooking"] end
-      local st = Auctionator and Auctionator.SavedState
-      local t = st and math.max(st.TimeOfLastReplicateScan or 0, st.TimeOfLastBrowseScan or 0) or 0
-      if t == 0 then tips[#tips + 1] = L["win.tipScan"]
-      elseif time() - t > 1800 then tips[#tips + 1] = L["win.tipStale"] end
-      if (sum.nBank or 0) > 0 then
-        tips[#tips + 1] = format(L["win.tipBanker"],
-          sum.nBank, BankerName(), ShortMoney(sum.bankValue or 0))
-      elseif sum.nAH > 0 then
-        tips[#tips + 1] = format(L["win.tipAuction"], sum.nAH)
-      end
-      if sum.nKeep > 0 then tips[#tips + 1] = format(L["win.tipKeep"], sum.nKeep) end
-      local unsaved = UnsavedUnits()
-      if unsaved >= 5 then tips[#tips + 1] = format(L["win.tipUnsaved"], unsaved) end
-      if sess.count > 0 then tips[#tips + 1] = L["win.tipSession"] end
-      if #tips == 0 then tips[1] = L["win.tipAllGood"] end
-      s.tips:SetText(table.concat(tips, "\n"))
-    end,
-
-    bolsas = function()
-      ui.list.setHeaders(L["win.hItem"], L["win.hQty"], L["win.hDecision"], L["win.hValue"])
-      local allRows = BagRows()
-      -- en la subasta lo que se puede subastar alli va arriba (en /gff queda el orden de siempre)
-      if auction then allRows = AHBagOrder(allRows) end
-      local rows, hidden = {}, 0
-      for _, r in ipairs(allRows) do
-        -- los objetos sin precio (ligados, de mision, piedra de hogar...) no se listan; los de "escanea" si
-        if BagListed(r) then rows[#rows + 1] = r else hidden = hidden + 1 end
-      end
-      -- Ocultar: lo que el jugador quito de la lista (solo la lista; no cambia las decisiones)
-      local userHidden
-      rows, userHidden = GF.FilterHidden(rows, Char().hide, ui.showHidden)
-      local out = {}
-      for _, r in ipairs(rows) do
-        local c2 = verdictText[r.verdict]
-        local name = ItemLink(r.id)
-        if r.bound then name = name .. "  " .. DIM .. L["win.bound"] .. "|r" end
-        if r.verdict == "KEEP" and r.count > 0 then
-          name = name .. " " .. BLUE .. (r.forOther and format(L["win.toFor"], r.forOther) or L["win.toBank"]) .. "|r"
-        end
-        if r.verdict == "AH" and r.toBanker and not r.bound then
-          name = name .. " " .. BLUE .. "> " .. BankerName() .. "|r"
-        end
-        local acts, shift = {}, nil
-        -- Subastar: publica con un clic al precio y cantidad calculados (tambien si hay banquero: estas en la
-        -- subasta). Mayus+clic (en el boton o en la fila): prepararlo en la pestana Selling de Auctionator.
-        if r.verdict == "AH" and not r.bound then
-          local A = Skin.Auction
-          local okP, pl = pcall(A.Plan, r.id)
-          shift = function() SellItem(r.id) end
-          local stA = A.State and A.State(r.id)
-          acts[#acts + 1] = {
-            stA == "checking" and L["win.btnChecking"] or (stA == "posting" and L["win.btnPosting"] or L["win.btnPost"]),
-            function() if IsShiftKeyDown() then SellItem(r.id) else A.Post(r.id) end end,
-            tip = function(tt) A.Tooltip(tt, r.id, r.toBanker) end,
-            disabled = stA ~= nil or not (okP and pl and pl.post),
-          }
-        end
-        if r.manual then
-          acts[#acts + 1] = { L["win.btnRelease"], function() Char().keep[r.id] = nil; ui.refresh() end }
-        elseif r.verdict ~= "KEEP" and r.verdict ~= "NONE" then
-          acts[#acts + 1] = { L["win.btnKeep"], function() Char().keep[r.id] = true; ui.refresh() end }
-        end
-        -- unidades reservadas (tus profesiones y otros personajes): se muestran, y solo se vende o publica el resto
-        local reserved
-        if (r.verdict == "AH" or r.verdict == "VENDOR") and (r.sellQty or r.count) < r.count then
-          reserved = format(r.verdict == "AH" and L["win.reservedAH"] or L["win.reservedVendor"],
-            r.count - r.sellQty, r.reserveFor or L["win.yourProfessions"], r.sellQty)
-          if r.reason then reserved = reserved .. " " .. r.reason end
-        end
-        local hideBtn
-        if r.userHidden then
-          name = DIM .. name .. "|r"
-          hideBtn = { label = "+", tip = L["win.tipShow"], fn = function() local h = Char().hide; if h then h[r.id] = nil end; ui.refresh() end }
-        else
-          hideBtn = { label = "X", tip = L["win.tipHide"], fn = function() local c = Char(); c.hide = c.hide or {}; c.hide[r.id] = true; ui.refresh() end }
-        end
-        out[#out + 1] = {
-          id = r.id, name = name, shift = shift, hide = hideBtn,
-          reason = reserved or r.reason,
-          c1 = "x" .. r.count .. (r.bank > 0 and (" +" .. r.bank .. "b") or ""),
-          c2 = c2, c3 = r.verdict == "KEEP" and (DIM .. Money(r.value) .. "|r") or Money(r.value), actions = acts,
-        }
-      end
-      if hidden > 0 then
-        out[#out + 1] = { name = DIM .. format(L["win.hidden"], hidden) .. "|r" }
-      end
-      if userHidden > 0 then
-        out[#out + 1] = {
-          name = DIM .. format(L["win.hiddenByYou"], userHidden) .. "|r",
-          actions = { { ui.showHidden and L["win.btnHideList"] or L["win.btnShowList"],
-            function() ui.showHidden = not ui.showHidden; ui.refresh() end } },
-        }
-      end
-      ui.list.setRows(out, L["win.bagsEmpty"])
-    end,
-
-    compras = function()
-      ui.list.setHeaders(L["win.hMaterial"], L["win.hMissing"], L["win.hUnitPrice"], L["win.hCost"])
-      local byId, order = {}, {}
-      local function add(id, need, have, use)
-        local n = byId[id]
-        if not n then
-          n = { id = id, need = 0, have = have, uses = {} }
-          byId[id] = n
-          order[#order + 1] = n
-        end
-        n.need = n.need + need
-        n.uses[#n.uses + 1] = use
-      end
-      for _, e in ipairs(NextStepList()) do
-        if e.unknown and e.learn and e.learn.item then
-          local bags, bank = Counts(e.learn.item)
-          add(e.learn.item, 1, bags + bank, format(L["win.useLearn"], e.what, LearnText(e)))
-        end
-        for _, m in ipairs(e.mats or {}) do
-          add(m.id, m.need, m.have, e.prof .. (e.upto and (" " .. e.rank .. " > " .. e.upto) or ""))
-        end
-      end
-      local v1 = AHApi()
-      local out, total, unknown, allMats = {}, 0, false, {}
-      for _, n in ipairs(order) do
-        local miss = n.need - n.have
-        if miss > 0 then
-          local price = v1 and v1.GetAuctionPriceByItemID(CALLER, n.id) or nil
-          if price and price <= 0 then price = nil end
-          local cost = price and price * miss or nil
-          if cost then total = total + cost else unknown = true end
-          local mat = { id = n.id, need = n.need, have = n.have }
-          allMats[#allMats + 1] = mat
-          out[#out + 1] = {
-            id = n.id, name = ItemLink(n.id),
-            reason = format(L["win.for"], table.concat(n.uses, ", ")) .. format(L["win.have"], n.have, n.need) .. SourceText(n.id),
-            c1 = "x" .. miss,
-            c2 = price and ShortMoney(price) or (DIM .. L["win.noPrice"] .. "|r"),
-            c3 = cost and Money(cost) or (DIM .. "-|r"),
-            actions = { { L["win.btnSearch"], function() SearchMaterials({ mats = { mat } }) end } },
-          }
-        end
-      end
-      local final = {}
-      if #out > 0 then
-        final[1] = {
-          name = L["win.totalBuy"], c1 = format(L["win.matShort"], #out), c2 = "",
-          c3 = Money(total) .. (unknown and "+" or ""),
-          actions = { { L["win.btnSearchAll"], function() SearchMaterials({ mats = allMats }) end },
-            { L["win.btnList"], function() SendShoppingList(allMats) end,
-              tip = function(tt) tt:AddLine(L["win.tipList"], 1, 1, 1, true) end } },
-        }
-        for _, r in ipairs(out) do final[#final + 1] = r end
-      end
-      -- hasta el tope de rango de cada profesion
-      local capRows = {}
-      for prof, pd in pairs(Char().prof) do
-        if ProfOn(prof) then
-          local c = CapCost(prof, pd)
-          if c and (c.n > 0 or c.truncated) then
-            local short = Skin.Route.CapReason(c)
-            capRows[#capRows + 1] = {
-              name = format("%s %d > %d", prof, pd.rank, c.truncated and c.to or c.cap),
-              reason = (short and (short .. "\n") or "") .. format(L["win.capBuy"],
-                c.n, c.unknown > 0 and format(L["win.capUnknown"], c.unknown) or ""),
-              c1 = format(L["win.matShort"], c.n), c2 = "",
-              c3 = Money(c.cost) .. (c.unknown > 0 and "+" or ""),
-              actions = { { L["win.btnSearchAll"], function() SearchMaterials({ mats = c.mats }) end },
-                { L["win.btnList"], function() SendShoppingList(c.mats, "GoldFinder - " .. prof) end,
-                  tip = function(tt) tt:AddLine(format(L["win.tipListProf"], prof, prof), 1, 1, 1, true) end } },
-            }
-          end
-        end
-      end
-      table.sort(capRows, function(a, b) return a.name < b.name end)
-      if #capRows > 0 then
-        final[#final + 1] = { name = L["win.capHead"], c1 = "", c2 = "", c3 = "" }
-        for _, r in ipairs(capRows) do final[#final + 1] = r end
-      end
-      ui.list.setRows(final, L["win.shopEmpty"])
-    end,
-
-    fabricar = function()
-      ui.list.setHeaders(L["win.hCraft"], L["win.hCanMake"], L["win.hWorthEa"], L["win.hProfitEa"])
-      local rows = {}
-      for prof, pd in pairs(Char().prof) do
-        if ProfOn(prof) and pd.crafts and (not ui.profFilter or ui.profFilter == prof) then
-          for name, cr in pairs(pd.crafts) do
-            local p = Skin.Route.CraftProfit(cr)
-            if p.outVal > 0 then
-              rows[#rows + 1] = {
-                prof = prof, pd = pd, name = name, out = cr.o, q = p.q, n = p.n, outVal = p.outVal, d = cr.d,
-                x = RecipeLookup(pd.skillLine, name), skill = pd.rank or 0, total = p.total, noPrice = p.noPrice,
-                viaAH = p.viaAH, gain = p.gain, gainBuy = p.gainBuy,
-              }
-            end
-          end
-        end
-      end
-      table.sort(rows, function(a, b)
-        if (a.n > 0) ~= (b.n > 0) then return a.n > 0 end
-        if a.n > 0 then return a.total > b.total end
-        return (a.gainBuy or -1e12) > (b.gainBuy or -1e12)
-      end)
-      local out = {}
-      for i, r in ipairs(rows) do
-        if i > 80 then break end
-        -- sin materiales propios: la ganancia comprandolos; algun material sin precio: "sin precio"
-        local g = r.n > 0 and r.gain or r.gainBuy
-        local gtxt = (r.noPrice or not g) and (DIM .. L["win.noPrice"] .. "|r")
-          or ((g >= 0 and GREEN .. "+" or "|cffff6666-") .. Money(math.abs(g)) .. "|r")
-        local chance = r.x and SkillUpChance(r.x, r.skill) or nil
-        local color = r.x and RecipeColor(r.x, r.skill) or r.d
-        local lines = {
-          format(L["win.craftLoose"], DIM, r.prof, Money(r.outVal - r.gain),
-            r.gainBuy and format(L["win.craftBuyGain"], r.gainBuy >= 0 and "+" or "-", Money(math.abs(r.gainBuy)))
-              or L["win.craftNoPriceMat"]),
-        }
-        if chance and chance > 0 and r.gainBuy then
-          local psu = r.gainBuy / chance
-          lines[#lines + 1] = format(L["win.craftSkillUp"],
-            math.floor(chance * 100 + 0.5), psu >= 0 and "+" or "-", Money(math.abs(psu)))
-        end
-        if r.n > 0 then
-          lines[#lines + 1] = format(L["win.craftSpare"],
-            r.n, (r.total >= 0 and "+" or "-") .. Money(math.abs(r.total)))
-          lines[#lines + 1] = format(L["win.craftCap"],
-            DIM, Cfg("sellCap") or 5)
-        end
-        out[#out + 1] = {
-          id = r.out,
-          name = (C_Item.GetItemInfo(r.out) or ItemLink(r.out)) .. (r.q > 1 and (" x" .. r.q) or "")
-            .. ((color == 0 and ("  |cffff8040" .. L["win.colorOrange"] .. "|r")) or (color == 1 and ("  |cffffff00" .. L["win.colorYellow"] .. "|r"))
-              or (color == 2 and ("  |cff40c040" .. L["win.colorGreen"] .. "|r")) or (color == 3 and ("  " .. DIM .. L["win.colorGrey"] .. "|r")) or "")
-            .. (chance and format("  %d%%", math.floor(chance * 100 + 0.5)) or ""),
-          reason = table.concat(lines, "\n"),
-          c1 = r.n > 0 and ("x" .. r.n) or (DIM .. "-|r"),
-          c2 = ShortMoney(r.outVal) .. (r.viaAH and "" or (" " .. DIM .. L["win.vendorTag"] .. "|r")),
-          c3 = gtxt,
-          -- dentro de la ventana de profesiones, Abrir la cerraria: se vuelve a la lista de recetas del juego
-          actions = { ui.back and { L["win.btnRecipes"], ui.back }
-            or { L["win.btnOpen"], function() OpenProfession({ prof = r.prof, skillLine = r.pd.skillLine }) end } },
-        }
-      end
-      ui.list.setRows(out, L["win.craftEmpty"])
-    end,
-
-    ruta = function()
-      ui.list.setHeaders(L["win.hRoute"], L["win.hAmount"], L["win.hCost"], L["win.hSale"])
-      local out = {}
-      local span = Cfg("routeSpan") or 25
-      local names = {}
-      for prof, pd in pairs(Char().prof) do
-        if ProfOn(prof) and pd.crafts and pd.rank and pd.skillLine and (not ui.profFilter or ui.profFilter == prof) then
-          names[#names + 1] = prof
-        end
-      end
-      table.sort(names)
-      for _, prof in ipairs(names) do
-        local plan = RouteFor(Char(), prof, Char().prof[prof].rank + span)
-        if plan then
-          local net = plan.cost - plan.sell
-          out[#out + 1] = {
-            name = "|cffffd100" .. prof .. "|r  " .. plan.from .. " > " .. plan.to,
-            reason = format(L["win.routeSummary"], Money(plan.cost), Money(plan.sell),
-              net >= 0 and "" or "-", Money(math.abs(net)),
-              plan.unknown > 0 and format(L["win.routeUnknown"], plan.unknown) or "")
-              .. L["win.routeNote1"]
-              .. format(L["win.routeNote2"], plan.cap),
-            c1 = "", c2 = Money(plan.cost), c3 = Money(plan.sell),
-          }
-          for _, l in ipairs(plan.learns) do
-            local t = l.t
-            local where = t.zone and (format(L["win.inZone"], t.zone) .. (t.x and (" (" .. t.x .. ", " .. t.y .. ")") or "")) or ""
-            out[#out + 1] = {
-              name = format(L["win.learnName"], t.n, l.at),
-              reason = format(L["win.learnWhy"], t.npc or L["win.yourTrainer"], where, t.req or 0),
-              c1 = "", c2 = t.cost and Money(t.cost) or (DIM .. L["win.noPrice"] .. "|r"), c3 = "",
-            }
-          end
-          for _, st in ipairs(plan.steps) do
-            local chance = SkillUpChance(st.c.x, st.from)
-            local nm = (st.c.o and C_Item.GetItemInfo(st.c.o)) or st.c.name
-            out[#out + 1] = {
-              id = st.c.o,
-              name = format(L["win.craftName"], nm, st.from, st.to, math.floor(chance * 100 + 0.5)),
-              reason = format(L["win.craftStepWhy"],
-                st.c.name, Money(st.c.unitBuy), Money(st.c.outVal), st.ahUnits, st.n, Money(st.c.outVend)),
-              c1 = "x" .. st.n, c2 = Money(st.n * st.c.unitBuy), c3 = Money(st.value),
-            }
-          end
-          local shown = 0
-          for _, m in ipairs(plan.mats) do
-            if m.missing > 0 and shown < 12 then
-              shown = shown + 1
-              out[#out + 1] = {
-                id = m.id, name = format(L["win.buyName"], ItemLink(m.id)),
-                reason = format(L["win.need"], m.need, m.have)
-                  .. (m.price and format(L["win.unitPrice"], Money(m.price), m.est and L["win.estimated"] or "") or ""),
-                c1 = "x" .. m.missing,
-                c2 = m.cost and (Money(m.cost) .. (m.est and "~" or "")) or (DIM .. L["win.noPrice"] .. "|r"),
-                c3 = "",
-                actions = { { L["win.btnSearch"], function() SearchMaterials({ mats = { { id = m.id, need = m.need, have = m.have } } }) end } },
-              }
-            end
-          end
-        end
-      end
-      ui.list.setRows(out, L["win.routeEmpty"])
-    end,
-
-    cuero = function()
-      -- the Materials tab (its key stays "cuero"): one category at a time, opening on the one of your professions
-      local cat = GF.CurrentMaterialCategory(Char())
-      ui.list.setHeaders(L["mat." .. cat.id .. ".h"], L["win.hAuction"], L["win.hStack"], L["win.hAdvice"])
-      ui.list.setC1Width(80)   -- the price per unit needs more room than a quantity
-      ui.catLabel:SetText(L["mat." .. cat.id])
-      for _, c in ipairs(ui.catControls) do c:Show() end
-      local out = {}
-      local rows = MaterialRows(cat)
-      for _, r in ipairs(rows) do
-        local name = ItemLink(r.id)
-        if r.owned > 0 then name = name .. "  " .. DIM .. format(L["win.owned"], r.owned) .. "|r" end
-        local lines = {}
-        if cat.id == "leather" then lines[#lines + 1] = r.farm or L["win.notSkinned"] end
-        if r.region then lines[#lines + 1] = format(L["win.regionPrice"], Money(r.region)) end
-        out[#out + 1] = {
-          id = r.id, name = name,
-          reason = #lines > 0 and table.concat(lines, "\n") or nil,
-          c1 = ShortMoney(r.price), c2 = ShortMoney(r.stack), c3 = r.advice,
-        }
-      end
-      ui.list.setRows(out, format(L["win.matEmpty"], L["mat." .. cat.id .. ".l"]))
-    end,
-
-    sesion = function()
-      ui.list.setHeaders(L["win.hZoneItem"], L["win.hQty"], L["win.hTime"], L["win.hValue"])
-      local s = Sess()
-      if s.count == 0 then
-        ui.list.setRows({}, L["win.sessEmpty"])
-        return
-      end
-      local out = {}
-      local function rate(value, secs)
-        return secs >= 60 and (" " .. DIM .. "(" .. Money(value / (secs / 3600)) .. "/h)|r") or ""
-      end
-      out[#out + 1] = {
-        name = "|cffffd100" .. L["win.total"] .. "|r", c1 = format(L["win.units"], s.count), c2 = format(L["win.minutes"], floor(s.secs / 60)),
-        c3 = Money(s.total) .. rate(s.total, s.secs),
-      }
-      local zs = {}
-      for name, z in pairs(s.zones) do zs[#zs + 1] = { name = name, z = z } end
-      table.sort(zs, function(a, b) return a.z.value > b.z.value end)
-      for _, e in ipairs(zs) do
-        out[#out + 1] = {
-          name = "  " .. e.name, c1 = format(L["win.units"], e.z.count), c2 = format(L["win.minutes"], floor(e.z.secs / 60)),
-          c3 = Money(e.z.value) .. rate(e.z.value, e.z.secs),
-        }
-      end
-      local its = {}
-      for id, it in pairs(s.items) do its[#its + 1] = { id = id, it = it } end
-      table.sort(its, function(a, b) return a.it.value > b.it.value end)
-      for _, e in ipairs(its) do
-        out[#out + 1] = { id = e.id, c1 = "x" .. e.it.count, c2 = "", c3 = Money(e.it.value) }
-      end
-      ui.list.setRows(out, "")
-    end,
-
-    ajustes = function() if ui.settings and ui.settings.refresh then ui.settings.refresh() end end,
-  }
-
-  ui.current = auction and "bolsas" or (opts and opts.only and opts.only[1]) or "resumen"
-  function ui.open(key, retry)
-    if auction then
-      if not ahAllowed(key) then key = (ui.ahKeys and ui.ahKeys[1]) or "bolsas" end
-    elseif (key == "compras" and not Cfg("shopping")) or (key == "fabricar" and not Cfg("craftTab"))
-        or (key == "ruta" and not Cfg("routeTab")) then key = "resumen" end
-    if opts and opts.only then
-      local allowed = false
-      for _, k in ipairs(opts.only) do if k == key then allowed = true end end
-      if not allowed then key = opts.only[1] end
-    end
-    ui.current = key
-    if ui.side then pcall(ui.side.update) end
-    for k, b in pairs(ui.nav) do
-      local on = (k == key)
-      if b.gfTab then
-        local fn = on and PanelTemplates_SelectTab or PanelTemplates_DeselectTab
-        if fn then pcall(fn, b) end
-      elseif on then b:LockHighlight() else b:UnlockHighlight() end
-    end
-    ui.summary:Hide(); ui.list:Hide()
-    if ui.settings then ui.settings:Hide() end
-    if key == "resumen" then ui.summary:Show()
-    elseif key == "ajustes" then if ui.settings then ui.settings:Show() end
-    else ui.list:Show() end
-    if key == "sesion" then bReset:Show() else bReset:Hide() end
-    for _, c in ipairs(ui.catControls) do c:Hide() end
-    if key == "bolsas" then bExport:Show() else bExport:Hide() end
-    nameMissing = false
-    missingNow = {}
-    local ok, err = pcall(ui.loaders[key])
-    ui.namesMissing, ui.missingIds = nameMissing, missingNow   -- the item-info event below redraws this view when one of them arrives
-    if not ok then Print(format(L["win.screenError"], key, tostring(err))) end
-    -- si algun nombre aun no estaba cargado, se vuelve a dibujar una sola vez
-    if nameMissing and (retry or 0) < 4 then
-      C_Timer.After(1.5, function()
-        if ui.current == key and ui:IsShown() then ui.open(key, (retry or 0) + 1) end
-      end)
-    end
-  end
-
-  function ui.refresh()
-    if GF.redrawProbe then   -- diagnostic: /gff redraws counts who asks for each redraw
-      local s = debugstack and debugstack(2, 3, 0) or "?"
-      s = s:gsub("Interface\\AddOns\\GoldFinderForever\\", ""):gsub("%s*\n%s*", " <- "):sub(1, 160)
-      GF.redrawProbe[s] = (GF.redrawProbe[s] or 0) + 1
-    end
-    local parts = { ScanAgeText(), TSM_API and L["win.tsmOn"] or L["win.tsmOff"] }
-    ui.status:SetText(table.concat(parts, "   |   "))
-    -- en la subasta, Compras aparece o desaparece segun lo que falte para el paso actual
-    if auction then pcall(ui.layoutNav) end
-    if ui.side then pcall(ui.side.update) end
-    ui.open(ui.current)
-  end
-
-  ui:SetScript("OnShow", function() ui.refresh() end)
-  uiInstances[#uiInstances + 1] = ui
-  ui.refresh()
-  return ui
-end
+-- Main window (features/window/main.lua)
+local CreateUI = GF.InitMainWindow({
+  OpenOptions = function(fallback) return Options and Options.Open(fallback) end,
+  ResetMissing = ResetMissing, MissingState = MissingState,
+  Char = function(...) return Char(...) end,
+  Sess = function(...) return Sess(...) end,
+  BagRows = function(...) return BagRows(...) end,
+  MarkSessionBaseline = function(...) return MarkSessionBaseline(...) end,
+  StartFullScan = function(...) return StartFullScan(...) end,
+  MakeSummary = function(...) return MakeSummary(...) end,
+  MakeList = function(...) return MakeList(...) end,
+  MakeSettings = function(...) return MakeSettings(...) end,
+  NextStepList = function(...) return NextStepList(...) end,
+  Counts = function(...) return Counts(...) end,
+  AHApi = function(...) return AHApi(...) end,
+  ItemLink = function(...) return ItemLink(...) end,
+  SourceText = function(...) return SourceText(...) end,
+  LearnText = function(...) return LearnText(...) end,
+  SearchMaterials = function(...) return SearchMaterials(...) end,
+  SendShoppingList = function(...) return SendShoppingList(...) end,
+  CapCost = function(...) return CapCost(...) end,
+  ProfOn = function(...) return ProfOn(...) end,
+  RouteFor = function(...) return RouteFor(...) end,
+  RecipeLookup = function(...) return RecipeLookup(...) end,
+  SkillUpChance = function(...) return SkillUpChance(...) end,
+  RecipeColor = function(...) return RecipeColor(...) end,
+  MaterialRows = function(...) return MaterialRows(...) end,
+  SellItem = function(...) return SellItem(...) end,
+  BankerName = function(...) return BankerName(...) end,
+  UnsavedUnits = function(...) return UnsavedUnits(...) end,
+  ScanAgeText = function(...) return ScanAgeText(...) end,
+  OpenProfession = function(...) return OpenProfession(...) end,
+  -- vista Fabricar de la subasta (features/auction/craft.lua)
+  AH_CUT = AH_CUT,
+  BuyPrice = function(...) return BuyPrice(...) end,
+  History = function(id)
+    local db = Auctionator and Auctionator.Database and Auctionator.Database.db
+    return db and db[tostring(id)]
+  end,
+  Money = function(...) return Money(...) end,
+  RefPrice = function(...) return RefPrice(...) end,
+  SellQty = function(...) return SellQty(...) end,
+  TSMValue = function(...) return TSMValue(...) end,
+  VendorBuy = function(id) return GoldFinderForeverDB.vendorBuy and GoldFinderForeverDB.vendorBuy[id] end,
+  VendorPrice = function(...) return VendorPrice(...) end,
+}).Create
 
 local function ToggleWindow()
   if not GoldFinderWindow then
@@ -3961,9 +2291,7 @@ GF.InitProfTabs({
 
 -- el progreso del escaneo se escucha una vez y se reparte a todas las ventanas
 pcall(GF.ScanProgress.Start, function(st)
-  for _, u in ipairs(uiInstances) do
-    if u.scanUpdate then pcall(u.scanUpdate, st) end
-  end
+  GF.ScanProgress.Broadcast(st, uiInstances, function() Print(L["scan.failedProgress"]) end)
 end)
 
 GF.InitAuctionTab({
@@ -4335,286 +2663,17 @@ GF.InitTrainerMarks({
 -- de Blizzard: asi la busqueda de opciones no se contamina con el codigo del addon. Sin la API (u otro cliente)
 -- no se registra nada y la pestana Ajustes de /gff sigue mostrando su pagina propia (MakeSettings).
 ---------------------------------------------------------------------------
-local optionsCategory
-
-local function RegisterOptions()
-  local S = Settings
-  if optionsCategory or type(S) ~= "table" or type(S.VarType) ~= "table" then return end
-  for _, fn in ipairs({ "RegisterVerticalLayoutCategory", "RegisterAddOnCategory", "RegisterAddOnSetting",
-      "RegisterProxySetting", "RegisterInitializer", "CreateCheckboxInitializer", "CreateSliderOptions",
-      "CreateSliderInitializer" }) do
-    if type(S[fn]) ~= "function" then return end
-  end
-  local BOOL, NUM = S.VarType.Boolean, S.VarType.Number
-  local cat = S.RegisterVerticalLayoutCategory("GoldFinder Forever")
-
-  local function refreshAll() for _, u in ipairs(uiInstances) do pcall(u.refresh) end end
-  local function refreshShown() for _, u in ipairs(uiInstances) do if u:IsVisible() then pcall(u.refresh) end end end
-  local function tracker() xpcall(UpdateTracker, geterrorhandler()) end
-
-  -- los mismos efectos que tenia la pagina de Ajustes (y los comandos /gff ruta y /gff tope)
-  local function applied(key)
-    if key == "nextSteps" or key == "gamePlan" or key == "trackerMode" or key == "trackerGather" then tracker() end
-    if key == "recipeNotes" and Skin.RecipeNotes then pcall(Skin.RecipeNotes.refresh) end
-    if key == "shopping" or key == "craftTab" or key == "routeTab" or key == "profTabs" then
-      if Skin.ProfTabs then pcall(Skin.ProfTabs.later) end
-      for _, u in ipairs(uiInstances) do
-        pcall(u.layoutNav)
-        if (not Cfg("shopping") and u.current == "compras") or (not Cfg("craftTab") and u.current == "fabricar")
-            or (not Cfg("routeTab") and u.current == "ruta") then
-          pcall(u.open, "resumen")
-        end
-      end
-    end
-    if key == "sellPanel" or key == "vendorBox" then pcall(Vendor.RefreshSellPanel); pcall(Vendor.RefreshVendor) end
-    if key == "routeSpan" or key == "sellCap" then
-      InvalidateRoutes()
-      tracker()
-      refreshAll()
-    else
-      refreshShown()
-    end
-  end
-
-  local function header(name, tip)
-    local make = CreateSettingsListSectionHeaderInitializer
-    if type(make) ~= "function" then return end
-    if type(CreateSecureDelegate) == "function" then make = CreateSecureDelegate(make) end
-    local init = make(name, tip)
-    if type(init) == "table" then S.RegisterInitializer(cat, init) end
-  end
-
-  local function check(key, label, tip)
-    local setting = S.RegisterAddOnSetting(cat, "GoldFinderForever_" .. key, key, GoldFinderForeverDB, BOOL, label, DEFAULTS[key])
-    setting:SetValueChangedCallback(function() applied(key) end)
-    S.RegisterInitializer(cat, S.CreateCheckboxInitializer(setting, nil, tip))
-  end
-
-  local function slider(setting, lo, hi, step, fmt, tip)
-    local o = S.CreateSliderOptions(lo, hi, step)
-    local mixin = MinimalSliderWithSteppersMixin
-    if fmt and o.SetLabelFormatter and mixin and mixin.Label then o:SetLabelFormatter(mixin.Label.Right, fmt) end
-    S.RegisterInitializer(cat, S.CreateSliderInitializer(setting, o, tip))
-    return o
-  end
-
-  -- numeros enteros guardados tal cual en GoldFinderForeverDB (mismos nombres que usan Cfg y los comandos)
-  local function number(key, label, lo, hi, step, tip)
-    local setting = S.RegisterAddOnSetting(cat, "GoldFinderForever_" .. key, key, GoldFinderForeverDB, NUM, label, DEFAULTS[key])
-    setting:SetValueChangedCallback(function()
-      local v = tonumber(GoldFinderForeverDB[key])
-      if v and v ~= floor(v) then GoldFinderForeverDB[key] = floor(v + 0.5) end
-      applied(key)
-    end)
-    slider(setting, lo, hi, step, function(v) return tostring(floor(v + 0.5)) end, tip)
-  end
-
-  header(L["opt.hLang"])
-  local LANGS = { "auto", "enUS", "esES" }
-  local langSetting = S.RegisterProxySetting(cat, "GoldFinderForever_language", NUM, L["opt.language.l"], 1,
-    function()
-      for i, k in ipairs(LANGS) do if k == Cfg("language") then return i end end
-      return 1
-    end,
-    function(i)
-      GoldFinderForeverDB.language = LANGS[floor((tonumber(i) or 1) + 0.5)] or "auto"
-      GF.SetLocale(GF.ResolveLocale(GoldFinderForeverDB.language, GetLocale()))
-      Print(L["opt.language.reload"])
-      refreshAll()
-    end)
-  slider(langSetting, 1, 3, 1, function(i)
-    local k = floor(i + 0.5)
-    return k == 2 and "English" or (k == 3 and "Espa\195\177ol" or L["opt.language.auto"])
-  end, L["opt.language.t"])
-
-  header(L["opt.hTips"])
-  check("tip", L["opt.tip.l"], L["opt.tip.t"])
-  check("track", L["opt.track.l"], L["opt.track.t"])
-  check("crossChars", L["opt.crossChars.l"],
-    L["opt.crossChars.t"])
-  check("questItems", L["opt.questItems.l"],
-    L["opt.questItems.t"])
-  check("useSkillUp", L["opt.useSkillUp.l"],
-    L["opt.useSkillUp.t"])
-  number("reserve", L["opt.reserve.l"], 0, 200, 1,
-    L["opt.reserve.t"])
-
-  header(L["opt.hWindows"])
-  check("nextSteps", L["opt.nextSteps.l"], L["opt.nextSteps.t"])
-  -- donde va el siguiente paso: deslizador con pasos (el desplegable nativo falla en el cliente Forever)
-  local MODES = { "objetivos", "flotante" }
-  local mode = S.RegisterProxySetting(cat, "GoldFinderForever_trackerMode", NUM, L["opt.mode.l"], 1,
-    function() return Cfg("trackerMode") == "flotante" and 2 or 1 end,
-    function(i)
-      GoldFinderForeverDB.trackerMode = MODES[floor((tonumber(i) or 1) + 0.5)] or "objetivos"
-      applied("trackerMode")
-    end)
-  slider(mode, 1, 2, 1, function(i)
-    return floor(i + 0.5) == 2 and L["opt.mode.float"] or L["opt.mode.tracker"]
-  end, L["opt.mode.t"])
-  check("gamePlan", L["opt.gamePlan.l"],
-    L["opt.gamePlan.t"])
-  check("trackerGather", L["opt.trackerGather.l"], L["opt.trackerGather.t"])
-  check("readyAlert", L["opt.readyAlert.l"], L["opt.readyAlert.t"])
-  check("shopping", L["opt.shopping.l"], L["opt.shopping.t"])
-  check("mailPanel", L["opt.mailPanel.l"],
-    L["opt.mailPanel.t"])
-  check("bankPanel", L["opt.bankPanel.l"], L["opt.bankPanel.t"])
-  check("vendorBox", L["opt.vendorBox.l"],
-    L["opt.vendorBox.t"])
-  check("sellPanel", L["opt.sellPanel.l"],
-    L["opt.sellPanel.t"])
-
-  header(L["opt.hProf"],
-    L["opt.hProf.t"])
-  check("craftTab", L["opt.craftTab.l"], L["opt.craftTab.t"])
-  check("routeTab", L["opt.routeTab.l"],
-    L["opt.routeTab.t"])
-  check("profTabs", L["opt.profTabs.l"],
-    L["opt.profTabs.t"])
-  check("recipeNotes", L["opt.recipeNotes.l"],
-    L["opt.recipeNotes.t"])
-  check("auctionMaterials", L["opt.auctionMaterials.l"], L["opt.auctionMaterials.t"])
-  check("trainerMarks", L["opt.trainerMarks.l"], L["opt.trainerMarks.t"])
-  check("penguin", L["opt.penguin.l"], L["opt.penguin.t"])
-  number("routeSpan", L["opt.routeSpan.l"], 5, 100, 1,
-    L["opt.routeSpan.t"])
-  number("sellCap", L["opt.sellCap.l"], 0, 1000, 1,
-    L["opt.sellCap.t"])
-  -- profesiones de este personaje que cuentan (materiales a guardar, patrones y siguiente paso)
-  -- Las que aprendas despues de entrar se anaden con SKILL_LINES_CHANGED (ver Skin.OptionsSync): la API Settings no
-  -- deja quitar ni mover filas, asi que una profesion nueva aparece al final de la pagina hasta el proximo /reload.
-  local profSeen = {}
-  local function addProfs()
-    local profs = {}
-    for prof in pairs(Char().prof) do if not profSeen[prof] then profs[#profs + 1] = prof end end
-    table.sort(profs)
-    for _, prof in ipairs(profs) do
-      profSeen[prof] = true
-      local setting = S.RegisterProxySetting(cat, "GoldFinderForever_prof_" .. (prof:gsub("[^%w]", "_")), BOOL,
-        format(L["opt.profCount.l"], prof), true,
-        function() return not Char().off[prof] end,
-        function(on)
-          Char().off[prof] = (not on) or nil
-          tracker()
-          refreshAll()
-        end)
-      S.RegisterInitializer(cat, S.CreateCheckboxInitializer(setting, nil,
-        L["opt.profCount.t"]))
-    end
-  end
-  addProfs()
-
-  header(L["opt.hAuction"])
-  local gain = S.RegisterProxySetting(cat, "GoldFinderForever_minGain", NUM, L["opt.minGain.l"],
-    floor(DEFAULTS.minGain / 100),
-    function() return floor((tonumber(Cfg("minGain")) or 0) / 100 + 0.5) end,
-    function(silver)
-      GoldFinderForeverDB.minGain = math.max(0, floor((tonumber(silver) or 0) + 0.5)) * 100
-      refreshShown()
-    end)
-  slider(gain, 0, 5000, 5, function(silver) return Money(floor(silver + 0.5) * 100) end,
-    L["opt.minGain.t"])
-  number("minMargin", L["opt.minMargin.l"], 0, 200, 1, L["opt.minMargin.t"])
-  -- boton Subastar de la lista Bolsas (como una operacion de TSM)
-  number("postMinPct", L["opt.postMin.l"], 0, 100, 5,
-    L["opt.postMin.t"])
-  number("postMaxPct", L["opt.postMax.l"], 100, 500, 10,
-    L["opt.postMax.t"])
-  number("postUndercut", L["opt.postUndercut.l"], 0, 500, 1,
-    L["opt.postUndercut.t"])
-  number("postCapDays", L["opt.postCap.l"], 1, 14, 1,
-    L["opt.postCap.t"])
-  number("postRefreshMin", L["opt.postRefresh.l"], 0, 120, 1, L["opt.postRefresh.t"])
-  number("postDuration", L["opt.postDuration.l"], 12, 24, 12, L["opt.postDuration.t"])
-  -- banquero: se elige entre los personajes con los que ya has entrado; un deslizador con pasos en vez de un
-  -- desplegable, porque el desplegable nativo falla en el cliente Forever (lo mismo hace SkillUp Forever)
-  -- La lista se rehace (misma tabla) al abrir el panel de opciones: recoge fichas nuevas y nombres ya completos.
-  local names, seen, bankerOpts = {}, {}, nil
-  local function addName(n)
-    if n and n ~= "" and not seen[n:lower()] then seen[n:lower()] = true; names[#names + 1] = n end
-  end
-  local function buildNames()
-    for i = #names, 1, -1 do names[i] = nil end
-    for k in pairs(seen) do seen[k] = nil end
-    for key in pairs(GoldFinderForeverDB.chars or {}) do addName(ResolveFullName(key:match("^([^-]+)") or key)) end
-    addName(BankerName())
-    table.sort(names)
-    table.insert(names, 1, "")   -- "" = ninguno
-    if bankerOpts then bankerOpts.maxValue = math.max(2, #names) end
-  end
-  buildNames()
-  local function bankerIndex()
-    local cur = BankerName()
-    if not cur then return 1 end
-    for i, name in ipairs(names) do
-      if name ~= "" and (name:lower() == cur:lower()
-          or (not cur:find(" ", 1, true) and FirstName(name):lower() == cur:lower())) then
-        return i
-      end
-    end
-    return 1
-  end
-  local banker = S.RegisterProxySetting(cat, "GoldFinderForever_banker", NUM, L["opt.banker.l"], 1, bankerIndex,
-    function(i)
-      GoldFinderForeverDB.banker = ResolveFullName(names[floor((tonumber(i) or 1) + 0.5)] or "") or ""
-      refreshAll()
-    end)
-  bankerOpts = slider(banker, 1, math.max(2, #names), 1, function(i)
-    local n = names[floor(i + 0.5)]
-    return (n and n ~= "") and n or L["opt.none"]
-  end, L["opt.banker.t"])
-
-  S.RegisterAddOnCategory(cat)
-  optionsCategory = cat
-
-  -- filas por personaje al dia: profesiones nuevas (fuera de combate) y lista de banqueros
-  Skin.OptionsSync = function(onlyNames)
-    if not onlyNames and not (InCombatLockdown and InCombatLockdown()) then addProfs() end
-    buildNames()
-  end
-  if type(SettingsPanel) == "table" and SettingsPanel.HookScript then
-    SettingsPanel:HookScript("OnShow", function() pcall(Skin.OptionsSync, true) end)
-  end
-end
-
--- fallback (opcional): se llama si un frame despues el panel de opciones no se ve (el abridor no hizo nada)
-OpenOptions = function(fallback)
-  if not optionsCategory then return false end
-  if InCombatLockdown and InCombatLockdown() then
-    Print(L["opt.combat"])
-    return false
-  end
-  local id = optionsCategory.GetID and optionsCategory:GetID()
-  -- el abridor del cliente, llamado de forma segura (como SkillUp Forever); si no esta, el de la API Settings
-  local open = C_SettingsUtil and C_SettingsUtil.OpenSettingsPanel
-  local called = false
-  if type(open) == "function" and type(securecallfunction) == "function" then
-    called = pcall(securecallfunction, open, id)
-  end
-  if not called and Settings and type(Settings.OpenToCategory) == "function" then
-    called = pcall(Settings.OpenToCategory, id)
-  end
-  if not called then return false end
-  C_Timer.After(0, function()
-    local sp = rawget(_G, "SettingsPanel")
-    if not (type(sp) == "table" and sp.IsShown and sp:IsShown()) and fallback then
-      xpcall(fallback, geterrorhandler())
-    end
-  end)
-  return true
-end
-
--- Cambia una opcion por la API Settings (asi la pagina de opciones y sus efectos quedan al dia) o, sin ella,
--- directamente en GoldFinderForeverDB.
-local function SetOption(key, value)
-  if optionsCategory and Settings.SetValue and pcall(Settings.SetValue, "GoldFinderForever_" .. key, value)
-      and GoldFinderForeverDB[key] == value then
-    return
-  end
-  GoldFinderForeverDB[key] = value
-  for _, u in ipairs(uiInstances) do pcall(u.refresh) end
-end
+-- Options > AddOns page (features/settings/options.lua); it goes after Vendor, which its rows refresh.
+Options = GF.InitOptions({
+  uiInstances = uiInstances,
+  UpdateTracker = function(...) return UpdateTracker(...) end,
+  Char = function(...) return Char(...) end,
+  BankerName = BankerName,
+  ResolveFullName = function(...) return ResolveFullName(...) end,
+  FirstName = FirstName,
+  InvalidateRoutes = function(...) return InvalidateRoutes(...) end,
+  Vendor = Vendor,
+})
 
 local namesPending = false   -- a redraw for arrived item names is already scheduled
 local nameTries = {}         -- redraws already made per item id for its name
@@ -4662,7 +2721,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2)
     C_Timer.After(2, function()
       pcall(ReadSkills); xpcall(UpdateTracker, geterrorhandler())
       -- despues de leer las profesiones y ordenar las fichas: la pagina lista profesiones y personajes
-      local okO, errO = pcall(RegisterOptions)
+      local okO, errO = pcall(Options.Register)
       if not okO then Print(format(L["opt.registerFailed"], tostring(errO))) end
     end)
     -- la API de SkillUp puede tardar en estar lista tras entrar: se lee varias veces durante el primer minuto
@@ -4763,7 +2822,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
   elseif cmd == "ruta" or cmd == "route" then
     local n = tonumber(rest)
     if n and n >= 5 and n <= 100 then
-      SetOption("routeSpan", math.floor(n))
+      Options.Set("routeSpan", math.floor(n))
       Print(format(L["cmd.routeSet"], Cfg("routeSpan")))
     else
       Print(L["cmd.routeUsage"])
@@ -4771,7 +2830,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
   elseif cmd == "tope" or cmd == "cap" then
     local n = tonumber(rest)
     if n and n >= 0 and n <= 1000 then
-      SetOption("sellCap", math.floor(n))
+      Options.Set("sellCap", math.floor(n))
       Print(format(L["cmd.capSet"], Cfg("sellCap")))
     else
       Print(L["cmd.capUsage"])
@@ -4784,7 +2843,7 @@ SlashCmdList["GOLDFINDERFOREVER"] = function(msg)
         if GoldFinderWindow and u:GetParent() == GoldFinderWindow then pcall(u.open, "ajustes") end
       end
     end
-    if not OpenOptions(inWindow) then inWindow() end
+    if not Options.Open(inWindow) then inWindow() end
   elseif cmd == "redraws" then
     -- diagnostic: the first call starts counting what asks the windows to redraw, the second one reports it
     if GF.redrawProbe then

@@ -54,7 +54,7 @@ local L = { ["gsearch.uses"] = "Uses: %s" }
 check("the text lists materials with quantities", GF.UsesText({ { name = "Heavy Leather", qty = 3 }, { name = "Coarse Thread", qty = 1 } }, L) == "Uses: Heavy Leather x3, Coarse Thread x1")
 
 -- wiring
-local main = read("GoldFinder.lua")
+local main = read("features/guide/window.lua")
 local hyb = read("features/guide/hybrid.lua")
 check("the file is in the toc", read("GoldFinderForever.toc"):find("core/guide_search.lua", 1, true) ~= nil)
 check("the guide window has the search box", main:find('local sb = CreateFrame("EditBox", nil, f, "InputBoxTemplate")', 1, true) ~= nil)

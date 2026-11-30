@@ -1,5 +1,5 @@
 -- features/auction/sidepanel.lua: the collapsible right-hand panel of the GoldFinder tab inside the auction house.
--- It holds the navigation between the auction views (Bags, Shopping, Leather) and the posting options, so the list
+-- It holds the navigation between the auction views (Bags, Shopping, Craft, Materials) and the posting options, so the list
 -- keeps the whole width. Container: the window (ui), its header and inset come from the caller; options are read from
 -- and written to GoldFinderForeverDB the same way the settings page does, with the same limits.
 
@@ -17,8 +17,10 @@ local OPTIONS = {
   { "postUndercut", "side.undercut", 0, 500 },
   { "postCapDays", "side.cap", 1, 14 },
   { "postDuration", "side.duration", 12, 24 },
+  { "craftGoal", "side.goal", 1, 1000 },
 }
-local VIEWS = { { "bolsas", "tab.bags" }, { "compras", "tab.shopping" }, { "cuero", "tab.materials" } }
+local VIEWS = { { "bolsas", "tab.bags" }, { "compras", "tab.shopping" }, { "fabricar", "tab.craft" },
+  { "cuero", "tab.materials" } }
 
 GF.SidePanel = {}
 
@@ -69,6 +71,7 @@ function GF.SidePanel.Attach(ui, header, inset, cfg)
       local val = GF.AuctionClampOption(box:GetText(), o[3], o[4], o[1] == "postDuration")
       if val then GoldFinderForeverDB[o[1]] = val end
       show()
+      if o[1] == "craftGoal" then pcall(ui.refresh) end   -- the Craft view counts with it
     end
     box:SetScript("OnEnterPressed", function(self) save(); self:ClearFocus() end)
     box:SetScript("OnEditFocusLost", save)

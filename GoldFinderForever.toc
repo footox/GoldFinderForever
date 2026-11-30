@@ -4,7 +4,7 @@
 ## Notes: Decide si vender, subastar o guardar lo que llevas, con paneles en el vendedor, la subasta, el correo y las profesiones. Nada se vende ni se publica sin tu clic.
 ## Notes-enUS: Decides whether to vendor, auction or keep what you carry, with panels at the merchant, auction house, mailbox and professions. Nothing is sold or posted without your click.
 ## Author: footox
-## Version: 2.4.0
+## Version: 2.5.0
 ## X-License: MIT
 ## X-Curse-Project-ID: 1820519
 ## Dependencies: Auctionator
@@ -33,6 +33,7 @@ core/shopping.lua
 core/recipe_source.lua
 core/recipe_known.lua
 core/auction.lua
+core/craft_deals.lua
 core/proftabs.lua
 core/guide.lua
 core/guide_search.lua
@@ -48,16 +49,22 @@ ui/widgets.lua
 features/vendor/panel.lua
 features/mail/panel.lua
 features/auction/post.lua
+features/auction/craft.lua
 features/auction/sidepanel.lua
 features/auction/scanprogress.lua
 features/auction/tab.lua
 features/auction/materials.lua
 features/trainer/marks.lua
 features/professions/tabs.lua
+features/settings/page.lua
+features/settings/options.lua
 features/guide/hybrid.lua
+features/guide/window.lua
 features/route/helpers.lua
 features/route/plan.lua
 features/tracker/objectives.lua
+features/tracker/steps.lua
+features/window/main.lua
 features/welcome/window.lua
 GoldFinderRoutes.lua
 GoldFinderTrainers.lua

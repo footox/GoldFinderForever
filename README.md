@@ -18,7 +18,7 @@ GoldFinder Forever reads your bags and the auction prices and tells you, item by
 
 - **Advice on every item**: vendor, auction or keep, with the reason (used by your profession, an alt or a quest).
 - **Merchant panel**: what is worth selling to the vendor, with Sell and Keep buttons.
-- **Auction house**: a GoldFinder tab with one-click posting (price and quantity worked out like a TSM operation). If your last scan is old, the first click checks the live price and the second one posts. A collapsible side panel holds the navigation and the posting options, and the Scan button shows its progress.
+- **Auction house**: a GoldFinder tab with one-click posting (price and quantity worked out like a TSM operation). If your last scan is old, the first click checks the live price and the second one posts. Under your minimum price the click asks first, showing what you would receive and lose, and posts only if you accept. A Craft view says whether buying the materials of your recipes and crafting pays, how many crafts earn your gold goal, and sends the materials to an Auctionator shopping list. A collapsible side panel holds the navigation and the posting options, and the Scan button shows its progress.
 - **Mailbox** (off by default): send what should be auctioned to your banker character, with a checkbox per item.
 - **Bags**: an X button hides an item from the list (per character) and a Show button brings it back.
 - **Materials**: leather, cloth, ore and herbs with their auction price, the value of a stack and the advice; it opens on the category of your professions.
@@ -86,6 +86,21 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 
 <!-- changelog:start -->
 
+### 2.5.0
+
+**Features**
+- The auction house tab has a Craft view: for each recipe you know, whether buying the materials and crafting pays, the gain per craft, on how many saved days it made a gain, how many crafts earn your goal (1 gold by default, set it in the side panel) and, with TradeSkillMaster, how well the item sells (when the vendor pays at least as much as the auction house would leave you, it says "vendor" and counts it as a sure sale). Hover a row for the materials, what you invest and the price above which you stop earning; List sends the ones bought at the auction house to an Auctionator shopping list named "GoldFinder - Craft". Nothing is bought for you.
+- Posting under your minimum price now asks first: the Post button stays active and opens a window with the price, what you receive after the cut, what the vendor pays, the deposit and how much you would lose, with Post and Cancel. Nothing is posted unless you accept.
+
+**Fixes**
+- A primary profession you unlearn disappears from the addon: before, its guide tab stayed and its materials could still be kept back. It is removed right after you unlearn it, or the next time you log in with that character (a character left with no profession of any kind keeps it until it learns one).
+- A scan that does not finish is reported once in the chat; before, each open window of the addon printed the same line.
+- The profession guide no longer asks you to craft a recipe before your trainer can teach it: the First Aid, Engineering and Alchemy steps use the real trainer skill where it is known, some Leatherworking steps show it, and a potion that nobody teaches (Draught of Tongues) is no longer used.
+- The tooltip of a soulbound item no longer says "no auction data: scan" (no scan can ever price it): it says the item is soulbound and cannot go to the auction house.
+- The next profession step, in the addon's own tracker frame (without SkillUp Forever), stays readable when another addon shrinks the game's tracker fonts, as the EllesmereUI quest tracker does.
+- With SkillUp Forever, a material that comes in two rows of its shopping list no longer names the same profession twice.
+- The Post button asks for a whole-silver price for items that do not stack, and for any item when the auction house takes no copper: it rounds down, never under your minimum price (when rounding down would break it or leave less than 1 silver, it goes up to the next whole silver), and the tooltip says so.
+
 ### 2.4.0
 
 **Fixes**
@@ -105,6 +120,9 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 - Optional data addon support: if GoldFinderForeverData is installed, the guide also says where to get a recipe item from the vendors and drops its players recorded, next to what QuestieDB knows (it fills the gaps, for example recipes QuestieDB does not list).
 - /gff data <command> runs a command of the data addon (for example /gff data help or /gff data near vendor).
 
+<details>
+<summary>Older versions (2.3.1 to 2.0)</summary>
+
 ### 2.3.1
 
 **Fixes**
@@ -116,9 +134,6 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 **Changes**
 - New option "Minimum margin over the vendor (%)" (default 10, the value that was fixed before): the auction is recommended only if its price, after the cut, beats the vendor price by more than that percentage. It works together with "Minimum auction profit", which is the profit of the whole lot.
 - The default minimum auction profit is now 10 silver (it was 20): it weighs less for a player who is still levelling. It is the profit of the whole lot, so more units reach it; change it in Options > AddOns > GoldFinder Forever ("Minimum auction profit"). If you never changed it, the new default applies.
-
-<details>
-<summary>Older versions (2.3.0 to 2.0)</summary>
 
 ### 2.3.0
 

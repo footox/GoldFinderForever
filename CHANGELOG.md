@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.0
+
+### Features
+- The auction house tab has a Craft view: for each recipe you know, whether buying the materials and crafting pays, the gain per craft, on how many saved days it made a gain, how many crafts earn your goal (1 gold by default, set it in the side panel) and, with TradeSkillMaster, how well the item sells (when the vendor pays at least as much as the auction house would leave you, it says "vendor" and counts it as a sure sale). Hover a row for the materials, what you invest and the price above which you stop earning; List sends the ones bought at the auction house to an Auctionator shopping list named "GoldFinder - Craft". Nothing is bought for you.
+- Posting under your minimum price now asks first: the Post button stays active and opens a window with the price, what you receive after the cut, what the vendor pays, the deposit and how much you would lose, with Post and Cancel. Nothing is posted unless you accept.
+
+### Fixes
+- A primary profession you unlearn disappears from the addon: before, its guide tab stayed and its materials could still be kept back. It is removed right after you unlearn it, or the next time you log in with that character (a character left with no profession of any kind keeps it until it learns one).
+- A scan that does not finish is reported once in the chat; before, each open window of the addon printed the same line.
+- The profession guide no longer asks you to craft a recipe before your trainer can teach it: the First Aid, Engineering and Alchemy steps use the real trainer skill where it is known, some Leatherworking steps show it, and a potion that nobody teaches (Draught of Tongues) is no longer used.
+- The tooltip of a soulbound item no longer says "no auction data: scan" (no scan can ever price it): it says the item is soulbound and cannot go to the auction house.
+- The next profession step, in the addon's own tracker frame (without SkillUp Forever), stays readable when another addon shrinks the game's tracker fonts, as the EllesmereUI quest tracker does.
+- With SkillUp Forever, a material that comes in two rows of its shopping list no longer names the same profession twice.
+- The Post button asks for a whole-silver price for items that do not stack, and for any item when the auction house takes no copper: it rounds down, never under your minimum price (when rounding down would break it or leave less than 1 silver, it goes up to the next whole silver), and the tooltip says so.
+
 ## 2.4.0
 
 ### Fixes

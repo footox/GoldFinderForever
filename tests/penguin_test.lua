@@ -73,8 +73,8 @@ check("never on the first run, where the welcome window is shown", GF.PenguinLog
 local main = read("GoldFinder.lua")
 check("the file is in the toc", read("GoldFinderForever.toc"):find("core/penguin.lua", 1, true) ~= nil)
 check("the option exists and is on by default", read("core/config.lua"):find("penguin = true", 1, true) ~= nil)
-check("the option is on the settings page and in the options panel", main:find('{ "penguin", L["set.penguin"] }', 1, true) ~= nil
-  and main:find('check("penguin", L["opt.penguin.l"], L["opt.penguin.t"])', 1, true) ~= nil)
+check("the option is on the settings page and in the options panel", read("features/settings/page.lua"):find('{ "penguin", L["set.penguin"] }', 1, true) ~= nil
+  and read("features/settings/options.lua"):find('check("penguin", L["opt.penguin.l"], L["opt.penguin.t"])', 1, true) ~= nil)
 check("the scan line is the penguin one only when the option is on, else the plain message",
   main:find('Print((Cfg("penguin") and GF.PenguinPhrase("penguin.scan")) or L["scan.requested"])', 1, true) ~= nil)
 check("the greeting at login respects the option and the first run", main:find('GF.PenguinLoginDue(Cfg("penguin"), firstRun)', 1, true) ~= nil

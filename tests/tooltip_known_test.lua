@@ -40,6 +40,8 @@ local function session(o)
   }, { __index = _G })
   S.GF = GF
   GF.TooltipItemLink = function() return nil end
+  GF.TooltipIsBound = function() return false end
+  GF.TipReason = function(d) return d and d.reason end
   GF.UnitsForAuction = function() return nil end
   GF.MarginFactor = function() return 1.1 end
   local fn = assert(loadstring(chunk))
