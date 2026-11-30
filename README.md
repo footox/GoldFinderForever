@@ -86,7 +86,7 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 
 <!-- changelog:start -->
 
-### Unreleased
+### 2.5.0
 
 **Features**
 - The auction house tab has a Craft view: for each recipe you know, whether buying the materials and crafting pays, the gain per craft, on how many saved days it made a gain, how many crafts earn your goal (1 gold by default, set it in the side panel) and, with TradeSkillMaster, how well the item sells (when the vendor pays at least as much as the auction house would leave you, it says "vendor" and counts it as a sure sale). Hover a row for the materials, what you invest and the price above which you stop earning; List sends the ones bought at the auction house to an Auctionator shopping list named "GoldFinder - Craft". Nothing is bought for you.
