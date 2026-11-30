@@ -68,7 +68,7 @@ check("TSM path: margin 20 turns it into the vendor", tsmVerdict(20, 1211) == "V
 
 -- wiring
 local main = read("GoldFinder.lua")
-check("the options panel has the slider after the minimum profit", main:find('number("minMargin", L["opt.minMargin.l"], 0, 200, 1, L["opt.minMargin.t"])', 1, true) ~= nil)
+check("the options panel has the slider after the minimum profit", read("features/settings/options.lua"):find('number("minMargin", L["opt.minMargin.l"], 0, 200, 1, L["opt.minMargin.t"])', 1, true) ~= nil)
 check("the decision no longer has the fixed 10% in it", not read("core/decision.lua"):find("vendor * 1.10", 1, true) and not read("core/decision.lua"):find("vendor * 1.1 ", 1, true))
 for _, k in ipairs({ "opt.minMargin.l", "opt.minMargin.t", "tip.littleMargin" }) do
   check("both languages have " .. k, read("locales/enUS.lua"):find('["' .. k .. '"]', 1, true) ~= nil and read("locales/esES.lua"):find('["' .. k .. '"]', 1, true) ~= nil)

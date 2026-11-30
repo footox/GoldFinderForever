@@ -225,9 +225,9 @@ check("the toc loads the feature after the auction tab and before the main file"
   and toc:find("features/auction/tab.lua", 1, true) < toc:find("features/auction/materials.lua", 1, true)
   and toc:find("features/auction/materials.lua", 1, true) < toc:find("GoldFinder.lua", 1, true))
 check("the main file starts it with CreateUI, Cfg and Print", main:find("GF.InitAuctionMaterials({", 1, true) ~= nil)
-check("the tab drops its Materials view only when the window is on", main:find('if not Cfg("auctionMaterials") then keys[#keys + 1] = "cuero" end', 1, true) ~= nil)
-check("both option pages list it", main:find('{ "auctionMaterials", L["set.auctionMaterials"] }', 1, true) ~= nil
-  and main:find('check("auctionMaterials"', 1, true) ~= nil)
+check("the tab drops its Materials view only when the window is on", read("features/window/main.lua"):find('if not Cfg("auctionMaterials") then keys[#keys + 1] = "cuero" end', 1, true) ~= nil)
+check("both option pages list it", read("features/settings/page.lua"):find('{ "auctionMaterials", L["set.auctionMaterials"] }', 1, true) ~= nil
+  and read("features/settings/options.lua"):find('check("auctionMaterials"', 1, true) ~= nil)
 check("the option is on by default", read("core/config.lua"):find("auctionMaterials = true", 1, true) ~= nil)
 for _, k in ipairs({ "set.auctionMaterials", "opt.auctionMaterials.l", "opt.auctionMaterials.t" }) do
   check("both languages have " .. k, en:find('["' .. k .. '"]', 1, true) ~= nil and es:find('["' .. k .. '"]', 1, true) ~= nil)

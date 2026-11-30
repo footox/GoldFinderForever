@@ -17,6 +17,31 @@ function GF.TooltipItemLink(data, tooltip)
   return nil
 end
 
+-- True when the tooltip shows the item as bound to the character or the account (the game's own localized strings), because
+-- a bound item can never be on the auction house and no scan will ever price it.
+function GF.TooltipIsBound(tooltip)
+  if not (tooltip and tooltip.NumLines and tooltip.GetName) then return false end
+  local name = tooltip:GetName()
+  if not name then return false end
+  local words = {}
+  for _, key in ipairs({ "ITEM_SOULBOUND", "ITEM_ACCOUNTBOUND", "ITEM_BNETACCOUNTBOUND" }) do
+    local w = rawget(_G, key)
+    if type(w) == "string" and w ~= "" then words[w] = true end
+  end
+  for i = 1, tooltip:NumLines() or 0 do
+    local fs = rawget(_G, name .. "TextLeft" .. i)
+    local text = fs and fs.GetText and fs:GetText()
+    if text and words[text] then return true end
+  end
+  return false
+end
+
+-- The reason a tooltip shows: for a bound item the short "no auction data: scan" is replaced, since scanning cannot help.
+function GF.TipReason(d, bound)
+  if bound and d and d.verdict == "NONE" and d.code == "scan" then return GF.L["decision.bound"] end
+  return d and d.reason or nil
+end
+
 -- The margin the auction must have over the vendor, as a factor: 10 (percent) -> 1.10. A missing, bad or negative value gives 10%.
 function GF.MarginFactor(pct)
   pct = tonumber(pct)

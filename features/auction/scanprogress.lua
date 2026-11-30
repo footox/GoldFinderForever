@@ -64,3 +64,12 @@ function GF.ScanProgress.Start(onChange)
 end
 
 function GF.ScanProgress.State() return state end
+
+-- Hands the state to every window (those with scanUpdate). A failed scan is reported once, however many windows
+-- there are, and not at all while the addon has none.
+function GF.ScanProgress.Broadcast(st, windows, report)
+  for _, u in ipairs(windows) do
+    if u.scanUpdate then pcall(u.scanUpdate, st) end
+  end
+  if st and st.failed and #windows > 0 then report() end
+end

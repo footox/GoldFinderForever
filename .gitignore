@@ -8,3 +8,4 @@ tools/wago_data/
 dist/
 # Local AI runtime state
 .atl/
+luac.out

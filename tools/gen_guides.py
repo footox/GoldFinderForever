@@ -16,6 +16,8 @@
 #   max(1, y - d), con d = mediana de (y - habilidad requerida) de las recetas con objeto de esa profesion
 #   (calibrado con los datos; p.ej. Peleteria 20, Cocina 40). Se marca approx: en el juego manda lo que anota
 #   GoldFinder al visitar al instructor (GoldFinderDB.trainerRecipes).
+#   Excepcion: TRAINER_REQ trae la habilidad exacta de las recetas en las que la estimacion se quedaba corta
+#   (el tramo empezaba antes de poder aprenderlas), sobre todo las que ya nacen amarillas.
 # - Tramos: voraz punto a punto con las recetas del instructor (si no hay ninguna, las de objeto): menor coste
 #   por punto esperado = coste de materiales / (probabilidad de subir x puntos por fabricacion). El coste usa el
 #   precio de venta al vendedor (SellPrice) como referencia neutra; los precios reales los aplica el planificador
@@ -46,6 +48,27 @@ NO_PRICE = 5000
 NEW_SPELL = 400000 # hechizos de contenido nuevo (SoD, WoW Forever): no se usan, no se sabe como se aprenden
 NEW_ITEM = 200000  # objetos de receta de contenido nuevo: tampoco
 MIN_BAND = 3       # un tramo de menos puntos se une al anterior si su receta aun sube    # coste (cobre) de un material sin precio de vendedor: se evita
+
+# Habilidad exacta del instructor (hechizo -> habilidad) donde la estimacion era menor que la real. Fuentes:
+# visitas a instructores anotadas en el juego y latabernadelgamer.com/wow/profesiones (cliente 1.60.1.70790),
+# consultados el 2026-11-29.
+TRAINER_REQ = {
+    # Peleteria (en el juego)
+    2165: 75, 3817: 75, 3818: 125, 20648: 75, 20649: 125,
+    # Alquimia
+    7836: 80, 17551: 250,
+    # Ingenieria
+    3922: 30, 3929: 75, 3930: 75, 3931: 75, 3937: 105, 3938: 105, 3941: 120, 3942: 125, 3945: 125, 3946: 125,
+    3947: 125, 3950: 140, 3953: 145, 3958: 160, 3961: 170, 3962: 175, 3963: 175, 3965: 185, 3967: 190,
+    8334: 100, 9271: 150, 12584: 150, 12585: 175, 12586: 175, 12589: 195, 12590: 175, 12591: 200, 12596: 210,
+    12599: 215, 12603: 215, 12619: 235, 12621: 245, 12754: 235, 12755: 230, 12760: 205, 15255: 200, 19788: 250,
+    # Encantamiento
+    17180: 250, 17181: 250,
+    # Primeros auxilios (varias confirmadas en el juego)
+    3276: 40, 3277: 80, 3278: 115, 7928: 150, 7934: 80, 10841: 240, 18629: 260, 18630: 290,
+}
+# Recetas que estan en las tablas pero nadie ensena (hechizo)
+NOT_TAUGHT = {2365}  # Draught of Tongues
 
 
 def rows(name):
@@ -127,6 +150,8 @@ for r in rows("SkillLineAbility"):
     n = names.get(sp, "")
     if not n or n.lower().startswith(("test", "[dnd]", "zz", "deprecated", "old ")):
         continue
+    if int(sp) in NOT_TAUGHT:
+        continue
     if int(sp) >= NEW_SPELL:   # contenido nuevo (Season of Discovery / WoW Forever): origen sin datos
         continue
     lst = recipes.setdefault(line, {})
@@ -153,6 +178,9 @@ for line in offset:
 for line, lst in recipes.items():
     for x in lst.values():
         if x.get("learn"):
+            continue
+        if x["sp"] in TRAINER_REQ:
+            x["learn"], x["req"], x["approx"] = "trainer", TRAINER_REQ[x["sp"]], False
             continue
         out = sparse.get(str(x["o"])) if x["o"] else None
         if x["acq"] == "1":
@@ -290,6 +318,7 @@ L.append("-- GoldFinderGuides: lista propia de subida de profesion 1-300 (que fa
 L.append("-- receta; zonas por tramo en recoleccion). Generado por tools/gen_guides.py. Fuentes: tablas publicas del")
 L.append("-- juego en wago.tools (SkillLineAbility, SpellReagents, SpellEffect, SpellName, Item, ItemSparse) y los hechos")
 L.append("-- de GoldFinderRoutes (guias de Icy Veins: pasos de Peleteria 1-225 y zonas de recoleccion).")
+L.append("-- Habilidades exactas del instructor corregidas: vistas en el juego y en latabernadelgamer.com (2026-11-29).")
 L.append("-- No contiene datos de Zygor ni de ningun otro addon.")
 L.append("-- Tramo: f/t = habilidad desde/hasta, s = hechizo de la receta (materiales en GoldFinderRecipes), n = nombre,")
 L.append("-- c = fabricaciones estimadas, l = como se aprende (t instructor, i objeto de receta, u desconocido),")

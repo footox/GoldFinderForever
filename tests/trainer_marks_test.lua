@@ -92,7 +92,7 @@ check("the toc loads the core before the panel and both before the main file", t
 check("the main file starts the panel with the trainer sections", main:find("GF.InitTrainerMarks({", 1, true) ~= nil
   and main:find("local function TrainerSections()", 1, true) ~= nil and main:find("GF.WantedRecipes(", 1, true) ~= nil)
 check("the option is on by default and on both option pages", read("core/config.lua"):find("trainerMarks = true", 1, true) ~= nil
-  and main:find('{ "trainerMarks", L["set.trainerMarks"] }', 1, true) ~= nil and main:find('check("trainerMarks"', 1, true) ~= nil)
+  and read("features/settings/page.lua"):find('{ "trainerMarks", L["set.trainerMarks"] }', 1, true) ~= nil and read("features/settings/options.lua"):find('check("trainerMarks"', 1, true) ~= nil)
 for _, k in ipairs({ "tm.title", "tm.item", "tm.itemNoReq", "tm.noPrice", "tm.total", "tm.none", "tm.others", "tm.known", "tm.fail",
   "set.trainerMarks", "opt.trainerMarks.l", "opt.trainerMarks.t" }) do
   check("both languages have " .. k, en:find('["' .. k .. '"]', 1, true) ~= nil and es:find('["' .. k .. '"]', 1, true) ~= nil)
