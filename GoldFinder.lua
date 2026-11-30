@@ -413,14 +413,19 @@ end
 -- Profesiones del personaje y su habilidad, sin abrir ninguna ventana (como hacen Zygor y otros addons).
 -- Las recetas y materiales solo se memorizan al abrir la ventana de cada profesion.
 local skillSess = {}   -- por profesion: habilidad al empezar la sesion, hora, ultima subida
+-- skill lines of the primary professions: the only ones a character can drop to learn another
+local PRIMARY = { [164] = true, [165] = true, [171] = true, [182] = true, [186] = true, [197] = true,
+  [202] = true, [333] = true, [393] = true }
 local function ReadSkills()
   if not (GetProfessions and GetProfessionInfo and GoldFinderForeverDB) then return end
   local P = Char().prof
   local idx = { GetProfessions() }
+  local names, lines, complete = {}, {}, true
   for i = 1, 6 do
     local index = idx[i]
     if index then
       local name, _, rank, maxRank, _, _, skillLine = GetProfessionInfo(index)
+      if name and rank and skillLine then names[name], lines[skillLine] = true, true else complete = false end
       if name and rank then
         local e = P[name]
         if not e then e = { reagents = {}, count = 0 }; P[name] = e end
@@ -435,6 +440,13 @@ local function ReadSkills()
         end
         if skillLine then e.skillLine = skillLine end
       end
+    end
+  end
+  -- forget the primary professions the game no longer reports; an empty or incomplete read proves nothing
+  if not (complete and next(lines)) then return end
+  for name, e in pairs(P) do
+    if PRIMARY[e.skillLine] and not lines[e.skillLine] and not names[name] then
+      P[name], skillSess[name] = nil, nil
     end
   end
 end

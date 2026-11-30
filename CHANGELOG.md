@@ -7,6 +7,7 @@
 - Posting under your minimum price now asks first: the Post button stays active and opens a window with the price, what you receive after the cut, what the vendor pays, the deposit and how much you would lose, with Post and Cancel. Nothing is posted unless you accept.
 
 ### Fixes
+- A primary profession you unlearn disappears from the addon: before, its guide tab stayed and its materials could still be kept back. It is removed right after you unlearn it, or the next time you log in with that character.
 - A scan that does not finish is reported once in the chat; before, each open window of the addon printed the same line.
 - The tooltip of a soulbound item no longer says "no auction data: scan" (no scan can ever price it): it says the item is soulbound and cannot go to the auction house.
 - The Post button asks for a whole-silver price for items that do not stack, and for any item when the auction house takes no copper: it rounds down, never under your minimum price, and the tooltip says so.
