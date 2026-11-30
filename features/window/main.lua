@@ -403,7 +403,8 @@ function GF.InitMainWindow(d)
               stA == "checking" and L["win.btnChecking"] or (stA == "posting" and L["win.btnPosting"] or L["win.btnPost"]),
               function() if IsShiftKeyDown() then SellItem(r.id) else A.Post(r.id) end end,
               tip = function(tt) A.Tooltip(tt, r.id, r.toBanker) end,
-              disabled = stA ~= nil or not (okP and pl and pl.post),
+              -- bajo el minimo el boton sigue activo: pregunta antes de publicar
+              disabled = stA ~= nil or not (okP and pl and (pl.post or pl.force)),
             }
           end
           if r.manual then

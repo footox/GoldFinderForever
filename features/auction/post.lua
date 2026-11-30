@@ -42,6 +42,13 @@ function GF.InitAuction(d)
     return ok and st == Enum.ItemCommodityStatus.Commodity
   end
 
+  -- la subasta rechaza el cobre si el cliente no lo admite y, en Forever, en la compra directa de lo no apilable
+  local function WholeSilver(loc)
+    if loc and not IsCommodity(loc) then return true end
+    local supports = C_AuctionHouse and C_AuctionHouse.SupportsCopperValues
+    return supports and not supports() or false
+  end
+
   -- PRECIO EN VIVO: si el ultimo escaneo es viejo, el primer clic en Subastar consulta la casa de subastas por ese
   -- objeto (un clic = una consulta, nunca una publicacion); al llegar el resultado el plan se recalcula con el precio
   -- real y el siguiente clic publica. Publicar exige un clic directo, por eso son dos clics. Guardado 2 minutos.
@@ -59,6 +66,20 @@ function GF.InitAuction(d)
   local function NeedsCheck(id)
     if LiveFresh(id) then return false end   -- checked already (with or without a result): never loop
     return GF.AuctionNeedsLive(ScanAgeMin and ScanAgeMin() or nil, Cfg("postRefreshMin"))
+  end
+
+  -- deposito de la publicacion segun el cliente (nil si no lo dice)
+  local function Deposit(id, loc, hours, qty)
+    local ok, dep
+    if IsCommodity(loc) then
+      if C_AuctionHouse.CalculateCommodityDeposit then
+        ok, dep = pcall(C_AuctionHouse.CalculateCommodityDeposit, id, DURATION[hours], qty)
+      end
+    elseif C_AuctionHouse.CalculateItemDeposit then
+      ok, dep = pcall(C_AuctionHouse.CalculateItemDeposit, loc, DURATION[hours], qty)
+    end
+    if ok and type(dep) == "number" then return dep end
+    return nil
   end
 
   -- plan con los datos del momento: Auctionator (la mas barata), TSM (mercado y ventas al dia), reservas de SellQty
@@ -82,6 +103,7 @@ function GF.InitAuction(d)
     local classID = select(6, C_Item.GetItemInfoInstant(id))
     local p = GF.AuctionPlan({
       variant = (classID == 2 or classID == 4) and not (loc and IsCommodity(loc)),
+      silver = WholeSilver(loc),
       lowest = lowest, market = market, vendor = VendorPrice(id) or 0, available = available,
       soldPerDay = spd and spd / 1000, cut = AH_CUT, money = Money,
       minPct = tonumber(Cfg("postMinPct")), maxPct = tonumber(Cfg("postMaxPct")),
@@ -91,17 +113,8 @@ function GF.InitAuction(d)
     p.live, p.stored = liveP ~= nil, stored
     -- publicacion de varias unidades en curso (la subasta las crea de una en una): no se publica otra hasta acabar
     if p.post and busy.on then p.post, p.code, p.reason = false, "busy", L["auction.reason.busy"] end
-    if loc and p.qty > 0 then
-      local ok, dep
-      if IsCommodity(loc) then
-        if C_AuctionHouse.CalculateCommodityDeposit then
-          ok, dep = pcall(C_AuctionHouse.CalculateCommodityDeposit, id, DURATION[p.hours], p.qty)
-        end
-      elseif C_AuctionHouse.CalculateItemDeposit then
-        ok, dep = pcall(C_AuctionHouse.CalculateItemDeposit, loc, DURATION[p.hours], p.qty)
-      end
-      if ok and type(dep) == "number" then p.deposit = dep end
-    end
+    if busy.on then p.force = nil end
+    if loc and p.qty > 0 then p.deposit = Deposit(id, loc, p.hours, p.qty) end
     return p
   end
 
@@ -119,6 +132,7 @@ function GF.InitAuction(d)
     end
     tt:AddLine((p.post and "" or L["auction.tip.notPosted"]) .. p.reason, p.post and 0.42 or 1, p.post and 0.71 or 0.3,
       p.post and 1 or 0.3, true)
+    if p.force then tt:AddLine(L["auction.tip.confirm"], 1, 0.82, 0.3, true) end
     if p.live then
       local dr = GF.AuctionDrift(p.stored, p.lowest)
       tt:AddLine(dr and format(L["auction.tip.live"], string.format("%+.0f%%", dr)) or L["auction.tip.liveNoRef"], 0.35, 0.9, 0.55, true)
@@ -228,18 +242,20 @@ function GF.InitAuction(d)
     RefreshShown()
   end
 
-  -- una publicacion por clic; si la subasta esta ocupada (limite de mensajes) no se hace nada
-  local function Post(id)  -- (StartCheck es local de este ambito: ver arriba)
-    if not AHOpen() then Print(L["auction.openFirst"]); return end
+  -- hueco del objeto si se puede publicar ahora; si no, avisa y devuelve nil
+  local function Ready(id)
+    if not AHOpen() then Print(L["auction.openFirst"]); return nil end
     if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then
       Print(L["auction.busyAH"])
-      return
+      return nil
     end
     local loc = FindLoc(id)
-    if not loc then Print(L["auction.cantPost"]); return end
-    if NeedsCheck(id) and StartCheck(id, loc) then return end
-    local p = Plan(id, loc)
-    if not p.post then Print(format(L["auction.notPosted"], p.reason)); return end
+    if not loc then Print(L["auction.cantPost"]); return nil end
+    return loc
+  end
+
+  -- la llamada a la subasta: p ya trae el precio y la cantidad aceptados
+  local function Send(id, loc, p)
     local dur = DURATION[p.hours]
     local commodity = IsCommodity(loc)
     local fn = commodity and C_AuctionHouse.PostCommodity or C_AuctionHouse.PostItem
@@ -278,6 +294,57 @@ function GF.InitAuction(d)
       PostArm(q)
     end
     RefreshShown()
+  end
+
+  local ASK = "GOLDFINDERFOREVER_POST_LOSS"
+
+  -- aceptar la ventana es un clic directo, asi que puede publicar; solo con el mismo precio y cantidad mostrados
+  local function Accept(shown)
+    local loc = shown and Ready(shown.id)
+    if not loc then return end
+    local p = Plan(shown.id, loc)
+    local f = p.force
+    if not (f and f.unit == shown.unit and f.qty == shown.qty and p.hours == shown.hours) then
+      Print(L["auction.loss.changed"])
+      RefreshShown()
+      return
+    end
+    Send(shown.id, loc, { unit = f.unit, qty = f.qty, hours = p.hours })
+  end
+
+  -- bajo el minimo: ventana con los numeros para publicar o cancelar; false si el cliente no permite mostrarla
+  local function Ask(id, loc, p)
+    if not (StaticPopupDialogs and StaticPopup_Show) then return false end
+    local f = p.force
+    StaticPopupDialogs[ASK] = StaticPopupDialogs[ASK] or {
+      text = "%s", button1 = L["auction.loss.ok"], button2 = L["auction.loss.cancel"],
+      OnAccept = function(_, data) Accept(data) end,
+      timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+    }
+    local name = C_Item.GetItemInfo(id) or format(L["auction.item"], id)
+    local net = floor(f.unit * f.qty * (1 - AH_CUT))
+    local vendor = (VendorPrice(id) or 0) * f.qty
+    local dep = Deposit(id, loc, p.hours, f.qty)
+    local verdict = L["auction.loss.noVendor"]
+    if vendor > 0 then
+      verdict = net < vendor and format(L["auction.loss.lose"], Money(vendor - net))
+        or format(L["auction.loss.cheap"], Money(net - vendor))
+    end
+    local text = format(L["auction.loss.text"], name, f.qty, Money(f.unit), Money(p.min), Money(net),
+      vendor > 0 and Money(vendor) or "-", dep and Money(dep) or "?", verdict)
+    StaticPopup_Show(ASK, text, nil, { id = id, unit = f.unit, qty = f.qty, hours = p.hours })
+    return true
+  end
+
+  -- una publicacion por clic; si la subasta esta ocupada (limite de mensajes) no se hace nada
+  local function Post(id)  -- (StartCheck es local de este ambito: ver arriba)
+    local loc = Ready(id)
+    if not loc then return end
+    if NeedsCheck(id) and StartCheck(id, loc) then return end
+    local p = Plan(id, loc)
+    if p.post then Send(id, loc, p); return end
+    if p.force and Ask(id, loc, p) then return end
+    Print(format(L["auction.notPosted"], p.reason))
   end
 
   -- avisos de la subasta: publicado (cuando la subasta la crea), error al publicar, progreso de varias unidades
