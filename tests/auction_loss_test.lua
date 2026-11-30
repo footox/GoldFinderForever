@@ -65,7 +65,8 @@ local function setup(opt)
   env.StaticPopup_Hide = function() s.popup = nil end
   env.C_AuctionHouse = {
     IsSellItemValid = function() return true end,
-    GetItemCommodityStatus = function() return 2 end,
+    GetItemCommodityStatus = function() return s.status or 2 end,
+    PostItem = function(_, _, qty, _, unit) s.sent[#s.sent + 1] = { qty = qty, unit = unit } end,
     CalculateCommodityDeposit = function() return 33 end,
     PostCommodity = function(_, _, qty, unit) s.sent[#s.sent + 1] = { qty = qty, unit = unit } end,
   }
@@ -125,6 +126,17 @@ check("a closed auction house posts nothing", #s.sent == 0)
 s = setup({ lowest = 950 })
 s.button(1)
 check("a good price still posts with one click", not s.popup and #s.sent == 1 and s.sent[1].unit == 949)
+
+-- accepting while several auctions of another post are still being created
+s = setup({})
+s.button(1)
+local shown = s.popup
+s.status, s.lowest = 1, 950
+s.button(1)
+s.status, s.lowest, s.popup = 2, 500, shown
+s.accept()
+check("while a post is in progress it says so and sends nothing more",
+  #s.sent == 1 and s.prints[#s.prints] == GF.L["auction.reason.busy"])
 
 if failures > 0 then print(failures .. " FAILED"); os.exit(1) end
 print("ALL PASS")

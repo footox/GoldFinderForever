@@ -35,9 +35,10 @@ function GF.InitCraftView(d)
     for i, m in ipairs(cr.r) do
       local price, estimated = d.BuyPrice(m[1])
       local vendorBuy = d.VendorBuy(m[1])
-      local fromVendor = (estimated or (vendorBuy and price == vendorBuy)) and true or false
+      -- only a recorded vendor price spares the auction house: a guessed one is bought there and proves no past day
+      local fromVendor = (vendorBuy and price == vendorBuy) and true or false
       mats[i] = { id = m[1], qty = m[2], price = price, vendor = fromVendor, estimated = estimated or nil }
-      past[i] = { qty = m[2], entry = d.History(m[1]), vendor = vendorBuy or (estimated and price) or nil }
+      past[i] = { qty = m[2], entry = d.History(m[1]), vendor = vendorBuy }
     end
     local vendor = d.VendorPrice(cr.o) or 0
     -- viaAH only says the item has an auction price: when the vendor pays as much or more, the sale is to the vendor
@@ -78,7 +79,10 @@ function GF.InitCraftView(d)
       end
     else
       if p.saleRate then
-        lines[#lines + 1] = format(L["craft.tip.sales"], floor(p.saleRate * 100 + 0.5), floor(p.sold or 0))
+        -- many items sell less than once a day: a whole number would read as "none"
+        local sold = p.sold or 0
+        sold = sold < 10 and format("%.1f", sold) or tostring(floor(sold))
+        lines[#lines + 1] = format(L["craft.tip.sales"], floor(p.saleRate * 100 + 0.5), sold)
       else
         lines[#lines + 1] = L["craft.tip.noSales"]
       end

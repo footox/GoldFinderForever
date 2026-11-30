@@ -300,6 +300,8 @@ function GF.InitAuction(d)
 
   -- aceptar la ventana es un clic directo, asi que puede publicar; solo con el mismo precio y cantidad mostrados
   local function Accept(shown)
+    -- another post still creating its auctions: the plan drops the offer, which is not a price change
+    if busy.on then Print(L["auction.reason.busy"]); RefreshShown(); return end
     local loc = shown and Ready(shown.id)
     if not loc then return end
     local p = Plan(shown.id, loc)

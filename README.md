@@ -93,13 +93,13 @@ Nothing is sent from the game: the addon makes no network calls (see Privacy). D
 - Posting under your minimum price now asks first: the Post button stays active and opens a window with the price, what you receive after the cut, what the vendor pays, the deposit and how much you would lose, with Post and Cancel. Nothing is posted unless you accept.
 
 **Fixes**
-- A primary profession you unlearn disappears from the addon: before, its guide tab stayed and its materials could still be kept back. It is removed right after you unlearn it, or the next time you log in with that character.
+- A primary profession you unlearn disappears from the addon: before, its guide tab stayed and its materials could still be kept back. It is removed right after you unlearn it, or the next time you log in with that character (a character left with no profession of any kind keeps it until it learns one).
 - A scan that does not finish is reported once in the chat; before, each open window of the addon printed the same line.
 - The profession guide no longer asks you to craft a recipe before your trainer can teach it: the First Aid, Engineering and Alchemy steps use the real trainer skill where it is known, some Leatherworking steps show it, and a potion that nobody teaches (Draught of Tongues) is no longer used.
 - The tooltip of a soulbound item no longer says "no auction data: scan" (no scan can ever price it): it says the item is soulbound and cannot go to the auction house.
 - The next profession step, in the addon's own tracker frame (without SkillUp Forever), stays readable when another addon shrinks the game's tracker fonts, as the EllesmereUI quest tracker does.
 - With SkillUp Forever, a material that comes in two rows of its shopping list no longer names the same profession twice.
-- The Post button asks for a whole-silver price for items that do not stack, and for any item when the auction house takes no copper: it rounds down, never under your minimum price, and the tooltip says so.
+- The Post button asks for a whole-silver price for items that do not stack, and for any item when the auction house takes no copper: it rounds down, never under your minimum price (when rounding down would break it or leave less than 1 silver, it goes up to the next whole silver), and the tooltip says so.
 
 ### 2.4.0
 
